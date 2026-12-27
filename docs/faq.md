@@ -53,6 +53,7 @@ No. Give them a Jellyfin login and the two addresses, plus Tailscale if they wat
 
 **Can strangers get in?**
 Nothing is opened to the internet. Only devices on your home network or your own Tailscale network can reach the server.
+To go further, see [Recommendations](recommendations.md).
 
 **I got an alert on my phone. What now?**
 Wait a few minutes: many problems fix themselves, and you get a second message when it's working again. If not, open the control

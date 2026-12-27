@@ -78,7 +78,7 @@ Then:
 - **For your family:** give them a Jellyfin login and two addresses, Jellyfin to watch and Seerr to ask for something new.
 - **So the address never changes:** in your router, reserve a fixed address for the server (often called *DHCP reservation*).
 
-More answers: [Questions and answers](faq.md).
+Safer still, and watching from elsewhere: [Recommendations](recommendations.md). More answers: [Questions and answers](faq.md).
 
 ## If something goes wrong
 | What you see | What to do |

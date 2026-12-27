@@ -22,6 +22,7 @@ bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/late
 | [Finish the setup yourself](docs/finish-setup.md) | The last 10 minutes: alerts, where to search, family logins |
 | [Connect Claude](docs/connect-claude.md) | The AI helper on your server (paid Claude plan or API key) |
 | [Use the free Claude plan](docs/claude-free.md) | Get help from Claude without paying |
+| [Recommendations](docs/recommendations.md) | Watching away from home safely, and giving the server its own network (VLAN) |
 | [Questions and answers](docs/faq.md) | Watching, asking for movies, alerts, disk space |
 
 ## What it asks
