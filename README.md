@@ -65,5 +65,6 @@ If the VPN doesn't connect it stops with an error instead of installing half a s
 ## Good to know
 - Use it only for things you're allowed to download and watch where you live.
 - It comes as is, without a guarantee. Keep a copy of anything you can't lose.
+- This installer is free to use, change and share under the [MIT license](LICENSE).
 - The apps it installs (Jellyfin, Sonarr, Radarr and the others) are separate projects with their own licenses.
 
