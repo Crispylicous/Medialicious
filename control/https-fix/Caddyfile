@@ -1,0 +1,25 @@
+# https-fix: sits between "tailscale serve" (HTTPS) and Sonarr / Radarr / Prowlarr.
+# Those apps ignore X-Forwarded-Proto and redirect to http://<name>:<https port>/login, which breaks in the browser.
+# Every request here arrived over HTTPS, so rewrite http:// in their redirects to https://.
+{
+	auto_https off
+	admin off
+}
+
+:8989 {
+	reverse_proxy sonarr:8989 {
+		header_down Location ^http:// https://
+	}
+}
+
+:7878 {
+	reverse_proxy radarr:7878 {
+		header_down Location ^http:// https://
+	}
+}
+
+:9696 {
+	reverse_proxy gluetun:9696 {
+		header_down Location ^http:// https://
+	}
+}

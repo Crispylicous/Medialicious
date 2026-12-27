@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Save (or remove) an Anthropic API key for the Claude panel, so it works without /login.
+#   sudo media-claude-key          paste the key when asked (it is not shown)
+#   sudo media-claude-key --remove
+set -eu
+ROOT=${MEDIA_ROOT:-/srv/media}
+F=$ROOT/control-center/secrets/anthropic-api-key
+[ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 1; }
+install -d -m 700 -o 1500 -g 1500 "$(dirname "$F")"
+if [ "${1:-}" = --remove ]; then rm -f "$F"; echo "API key removed (Claude will ask you to /login)."
+else
+  read -r -s -p "Anthropic API key (sk-ant-...): " K; echo
+  case "$K" in sk-ant-*) ;; *) echo "That doesn't look like an Anthropic API key (sk-ant-...). Nothing saved."; exit 1;; esac
+  ( umask 077; printf '%s\n' "$K" >"$F" ); chown 1500:1500 "$F"; unset K
+  echo "API key saved (only the Claude panel can read it)."
+fi
+cd "$ROOT" && docker compose restart claude-center >/dev/null && echo "Claude panel restarted: open it again to use the change."

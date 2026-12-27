@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Change the one password for everything: Jellyfin, Sonarr, Radarr, Prowlarr, Bazarr, SABnzbd, qBittorrent,
+the control page and the Claude panel. (Seerr signs in through Jellyfin.)
+Run on the server:  sudo media-passwd
+Safe to run again: if one app fails, fix it and run this again with the same password."""
+import getpass, hashlib, json, os, re, secrets, subprocess, sys
+
+ROOT = os.environ.get('MEDIA_ROOT', '/srv/media')
+AUTH, CRED = f'{ROOT}/control/data/auth.json', f'{ROOT}/credentials.txt'
+GID = 1500   # the mediactl container's group
+
+if os.geteuid() != 0:
+    sys.exit('Run with sudo.')
+sys.argv = [sys.argv[0], '--root', ROOT]
+sys.dont_write_bytecode = True
+sys.path.insert(0, f'{ROOT}/installer/lib')
+import wire
+from wire import E, Api, JF_AUTH, arr, env_set, set_fields
+
+USER = E.get('ADMIN_USER', 'admin')
+
+
+def ask():
+    if not sys.stdin.isatty():
+        pw = again = sys.stdin.readline().rstrip('\n')
+    else:
+        print('This changes the password in every app at once. Use at least 10 characters:')
+        print('letters, numbers and - _ . ! @ % + = : , ? ~ ^   (no spaces)')
+        pw = getpass.getpass('New password: ')
+        again = getpass.getpass('Again: ')
+    if len(pw) < 10:
+        sys.exit('Use at least 10 characters. Nothing changed.')
+    if not re.fullmatch(r'[A-Za-z0-9\-_.!@%+=:,?~^]+', pw):
+        sys.exit('That has a character some apps cannot store. Nothing changed.')
+    if pw != again:
+        sys.exit('The two entries did not match. Nothing changed.')
+    return pw
+
+
+def jellyfin(pw):
+    base = 'http://127.0.0.1:8096'
+
+    def login(p):
+        a = Api(base, {'Authorization': JF_AUTH}).post('/Users/AuthenticateByName', {'Username': USER, 'Pw': p})
+        return a['User']['Id'], Api(base, {'Authorization': f'{JF_AUTH}, Token="{a["AccessToken"]}"'})
+    try:
+        uid, s = login(pw)
+        return                                   # already has it (second run)
+    except RuntimeError:
+        pass
+    try:
+        uid, s = login(E['ADMIN_PASSWORD'])
+        s.post('/Users/Password', {'CurrentPw': E['ADMIN_PASSWORD'], 'NewPw': pw}, params={'userId': uid})
+    except RuntimeError:                         # changed by hand in Jellyfin: use the server's own key
+        s = Api(base, {'Authorization': f'{JF_AUTH}, Token="{E["JELLYFIN_API_KEY"]}"'})
+        uid = next(u['Id'] for u in s.get('/Users') if u['Name'] == USER)
+        s.post('/Users/Password', {'ResetPassword': True}, params={'userId': uid})
+        s.post('/Users/Password', {'CurrentPw': '', 'NewPw': pw}, params={'userId': uid})
+    login(pw)[1].post('/Sessions/Logout')
+
+
+def arr_app(name):
+    def run(pw):
+        a = arr(name)
+        host = a.get('/config/host')
+        host.update({'authenticationMethod': 'forms', 'authenticationRequired': 'enabled', 'username': USER,
+                     'password': pw, 'passwordConfirmation': pw})
+        a.put(f"/config/host/{host['id']}", host)
+    return run
+
+
+def bazarr(pw):
+    b = Api('http://127.0.0.1:6767/api', {'X-API-KEY': E['BAZARR_API_KEY']})
+    b.call('POST', '/system/settings', form=[('settings-auth-type', 'form'), ('settings-auth-username', USER),
+                                             ('settings-auth-password', pw)])
+
+
+def sabnzbd(pw):
+    s = Api('http://127.0.0.1:8081')
+    for k, v in (('username', USER), ('password', pw)):
+        r = s.call('POST', '/api', form={'apikey': E['SABNZBD_API_KEY'], 'output': 'json', 'mode': 'set_config',
+                                         'section': 'misc', 'keyword': k, 'value': v})
+        if not isinstance(r, dict) or 'config' not in r:
+            raise RuntimeError('settings not accepted')
+
+
+def qbittorrent(pw):
+    h = {'Referer': 'http://127.0.0.1:8080'}
+
+    def login(p):
+        q = Api('http://127.0.0.1:8080/api/v2', h)
+        q.call('POST', '/auth/login', form={'username': 'admin', 'password': p})
+        q.get('/app/version')                    # refused unless signed in
+        return q
+    try:
+        login(E['QBIT_PASSWORD']).call('POST', '/app/setPreferences', form={'json': json.dumps({'web_ui_password': pw})})
+    except RuntimeError:
+        pass                                     # already changed on an earlier run: the login below decides
+    login(pw)
+    env_set('QBIT_PASSWORD', pw)
+    for name in ('sonarr', 'radarr'):            # they sign in to qBittorrent with it
+        a = arr(name)
+        for c in a.get('/downloadclient'):
+            if c['implementation'] == 'QBittorrent':
+                set_fields(c, {'password': pw})
+                a.put(f"/downloadclient/{c['id']}", c)
+
+
+def control(pw):
+    if not os.path.exists(os.path.dirname(AUTH)):
+        return
+    salt, it = secrets.token_bytes(16), 600_000
+    fd = os.open(AUTH + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+    with os.fdopen(fd, 'w') as f:
+        json.dump({'salt': salt.hex(), 'iterations': it, 'hash': hashlib.pbkdf2_hmac('sha256', pw.encode(), salt, it).hex()}, f)
+    os.chown(AUTH + '.tmp', 0, GID); os.chmod(AUTH + '.tmp', 0o640); os.replace(AUTH + '.tmp', AUTH)
+
+
+def credentials(pw):
+    if not os.path.exists(CRED):
+        return
+    out = [f'Admin password: {pw}\n' if l.startswith('Admin password:') else f'qBittorrent: admin / {pw}\n' if l.startswith('qBittorrent:') else l
+           for l in open(CRED)]
+    fd = os.open(CRED + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w') as f:
+        f.writelines(out)
+    os.replace(CRED + '.tmp', CRED)
+
+
+def main():
+    pw = ask()
+    up = set(subprocess.run(['docker', 'ps', '--format', '{{.Names}}'], capture_output=True, text=True).stdout.split())
+    steps = [('Jellyfin', 'jellyfin', jellyfin), ('Sonarr', 'sonarr', arr_app('sonarr')), ('Radarr', 'radarr', arr_app('radarr')),
+             ('Prowlarr', 'prowlarr', arr_app('prowlarr')), ('Bazarr', 'bazarr', bazarr), ('SABnzbd', 'sabnzbd', sabnzbd),
+             ('qBittorrent', 'qbittorrent', qbittorrent)]
+    failed = []
+    have = subprocess.run(['docker', 'ps', '-a', '--format', '{{.Names}}'], capture_output=True, text=True).stdout.split()
+    for label, box, fn in steps:
+        if box not in have:
+            continue
+        try:
+            if box not in up:
+                raise RuntimeError('not running')
+            fn(pw); print(f'  ok  {label}')
+        except Exception as e:
+            failed.append(label); print(f'  !!  {label}: {str(e).replace(pw, "***")[:200]}')
+    control(pw); env_set('CONTROL_PASSWORD', pw); print('  ok  control page and Claude panel')
+    if 'Jellyfin' not in failed:
+        env_set('ADMIN_PASSWORD', pw)
+    credentials(pw)
+    # these read the password when they start
+    services = [s for s in ('claude-center', 'decluttarr') if s in have]
+    if services:
+        r = subprocess.run(['docker', 'compose', 'up', '-d', '--no-deps', *services], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode:
+            failed.append('restart of ' + ', '.join(services))
+    if failed:
+        print(f'\nNOT changed everywhere. Still to do: {", ".join(failed)}.')
+        print('Check those apps are running, then run this again with the same password.')
+        sys.exit(1)
+    print(f'\nDone. Sign in everywhere with user {USER} and the new password. Seerr uses it too, through Jellyfin.')
+
+
+main()

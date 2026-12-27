@@ -1,0 +1,69 @@
+# Media stack installer
+
+One command turns a fresh Debian or Ubuntu machine into a private media server:
+Jellyfin for watching, Seerr for requests, Sonarr/Radarr/Prowlarr for finding and downloading (behind a VPN),
+HTTPS through Tailscale and health monitoring with phone alerts. Optionally **Claude**, an AI helper, can finish the
+setup with you and look after the server.
+
+```
+curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
+```
+
+It asks a few questions; pressing Enter is fine for most of them.
+
+| Question | What to answer |
+|---|---|
+| Time zone | Detected for you. Or type a big city, e.g. `new york` |
+| Folder for movies and shows | Enter for the server's own disk, or a big disk / NAS folder like `/mnt/media` |
+| Tailscale (watch from anywhere, privately) | `y`, then press Enter and sign in through the link it shows. Free account. Can be added later |
+| VPN for downloads | Mullvad, Proton VPN, NordVPN, Surfshark, AirVPN, IVPN, FastestVPN, Windscribe, or any VPN that gives you a WireGuard file |
+| Claude helper | Optional AI help, needs a paid Claude plan or API key. See [Connect Claude](docs/connect-claude.md) |
+
+**With a VPN:** make a WireGuard configuration on your VPN's website, copy the whole file and paste it when asked. The
+installer checks it and tries the connection first, so a wrong key shows up right away.
+**Without a VPN:** you get Jellyfin only (watching your own files).
+
+Changed your mind, typed something wrong, or closed the window? **Run the same command again.** It keeps your
+passwords and settings, and asks whether to change the VPN.
+
+Then it installs everything:
+- **Passwords and keys:** every one is generated automatically and stays on the server.
+- **App wiring:** the apps are connected to each other.
+- **HTTPS:** each app gets an `https://<server>.<tailnet>.ts.net` address. Turn on **MagicDNS** and **HTTPS Certificates**
+  in the Tailscale admin console (DNS page) first.
+- **Self-test:** a full self-test runs at the end.
+
+## After installing
+- **With Claude:** open the Claude page (the installer prints its address), sign in to your Claude account, and it walks you
+  through the last steps in plain language. Full instructions: [Connect Claude](docs/connect-claude.md).
+- **Without Claude:** follow [Finish the setup yourself](docs/finish-setup.md), about 10 minutes.
+- **Questions?** See the [FAQ](docs/faq.md): watching, asking for movies, alerts, disk space.
+
+The guides are also on the server, in `/srv/media/docs/`.
+
+## Requirements
+- Its own machine or VM (not a Proxmox host itself) with Debian 12/13 or Ubuntu 22.04/24.04 (64-bit), 2 GB RAM minimum (4 GB+ recommended).
+- 20 GB free minimum, 100 GB+ recommended.
+- Optional: a free Tailscale account for remote access, and a VPN account with WireGuard for downloads.
+- A graphics card is passed to Jellyfin automatically if there is one.
+
+## Privacy and access
+- **Reachability:** the server is only reachable on your home network and your own tailnet.
+- **Claude is optional and off unless you say yes.** If you do, it works through its own account (`mediabot`) with full admin
+  rights on this server only (a network fence keeps it off your other devices), an SSH key that only works from the server itself, and a log of every admin command. What it reads while helping
+  you is sent to Anthropic.
+- **Turning Claude off:** `sudo media-bot off` cuts its access instantly. To remove it, run the installer again and say no.
+
+## Unattended install
+```
+curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo MS_TZ=Europe/London MS_TS_AUTHKEY=tskey-auth-... \
+  MS_VPN_PROVIDER=mullvad MS_WG_CONF=/root/wireguard.conf MS_VPN_COUNTRY=Switzerland bash -s -- --yes
+```
+Other settings: `MS_MEDIA_DIR`, `MS_USE_TS=n`, `MS_USE_CLAUDE=y`, and `MS_WG_KEY` + `MS_WG_ADDR` (+ `MS_WG_PSK`) instead of `MS_WG_CONF`.
+If the VPN doesn't connect it stops with an error instead of installing half a server.
+
+## Good to know
+- Use it only for things you're allowed to download and watch where you live.
+- It comes as is, without a guarantee. Keep a copy of anything you can't lose.
+- The apps it installs (Jellyfin, Sonarr, Radarr and the others) are separate projects with their own licenses.
+
