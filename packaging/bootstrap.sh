@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Media stack installer - bootstrap @@VERSION@@
+# Medialicious media server installer - bootstrap @@VERSION@@
 #   curl -fsSL @@BASE_URL@@/install.sh | sudo bash
 #   curl -fsSL @@BASE_URL@@/install.sh | sudo bash -s -- --yes      (no questions, use defaults / MS_* settings)
 # Downloads the installer bundle for this exact version, checks its SHA-256, and runs it.

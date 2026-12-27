@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Media stack installer.  Usage:  curl -fsSL <url>/install.sh | sudo bash
+# Medialicious media server installer.  Usage:  curl -fsSL <url>/install.sh | sudo bash
 #                                 sudo bash install.sh [--yes] [--phase N]
 # Safe to re-run: existing secrets, users and keys are kept.
 # Unattended: set MS_* variables (see ask() calls below) and pass --yes.
 set -euo pipefail
 
-VERSION=0.6.0
+VERSION=0.6.1
 ROOT=${MS_ROOT:-/srv/media}
 BOT=mediabot
 GLUETUN_IMAGE=qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027   # new version: also run tests/make-vpn-places.py
@@ -1760,7 +1760,7 @@ EOF
 phase_todo() { step "Phase $1: $2"; warn "not built yet (installer $VERSION)"; }
 
 main() {
-  echo "${B}Media stack installer $VERSION${N}  (target: $ROOT)"
+  echo "${B}Medialicious $VERSION${N}  (target: $ROOT)"
   if [ "$(id -u)" = 0 ]; then     # never two at once (e.g. a second try while the first still runs)
     exec 9>/run/media-stack-install.lock
     flock -n 9 || die "the installer is already running on this machine. Wait for it to finish, then try again."

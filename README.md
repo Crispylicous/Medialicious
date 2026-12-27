@@ -1,9 +1,17 @@
-# Media stack installer
+# Medialicious
 
-One command turns a fresh Debian or Ubuntu machine into a private media server:
-Jellyfin for watching, Seerr for requests, Sonarr/Radarr/Prowlarr for finding and downloading (behind a VPN),
-HTTPS through Tailscale and health monitoring with phone alerts. Optionally **Claude**, an AI helper, can finish the
-setup with you and look after the server.
+**Your own private streaming server, set up with one command.** Ask for a movie or show on your phone, and it appears
+in your own library, ready to watch on your TV.
+
+![The movie library in Jellyfin](images/library.jpg)
+
+- **Watch** on TVs, phones and computers with Jellyfin.
+- **Ask** for movies and shows in Seerr. Sonarr, Radarr and Prowlarr find and download them, behind your VPN.
+- **Watch away from home** through Tailscale, without opening your network to the internet.
+- **Get a phone alert when something breaks**, and see everything on one status page.
+- **Optional AI helper:** Claude can finish the setup with you and look after the server.
+
+You need a machine or VM with a fresh Debian or Ubuntu. Paste this there:
 
 ```
 curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
@@ -62,6 +70,17 @@ The guides are also on the server, in `/srv/media/docs/`.
 - Optional: a free Tailscale account for remote access, and a VPN account with WireGuard for downloads.
 - A graphics card is passed to Jellyfin automatically if there is one.
 
+## When something breaks
+The server checks its apps, internet connection and VPN every few minutes and sends an alert to your phone through the free **ntfy**
+app when one stops working, and again when it recovers. Every night it also runs a full self-test, which includes disk space, and alerts you
+only if something is wrong. [Turning on phone alerts](docs/finish-setup.md) takes a minute.
+
+It can't warn you when the whole server is off or your internet is down, because the alerts come from the server itself.
+
+| Status page | Run-now buttons on the control page |
+|---|---|
+| ![Status page with healthy apps](images/status.png) | ![Buttons for the self-test, library scan and more](images/control.png) |
+
 ## Privacy and access
 - **Reachability:** the server is only reachable on your home network and your own tailnet.
 - **Claude is optional and off unless you say yes.** If you do, it works through its own account (`mediabot`) with full admin
@@ -81,5 +100,6 @@ If the VPN doesn't connect it stops with an error instead of installing half a s
 - Use it only for things you're allowed to download and watch where you live.
 - It comes as is, without a guarantee. Keep a copy of anything you can't lose.
 - This installer is free to use, change and share under the [MIT license](LICENSE).
+- The pictures show a test server with free films by the [Blender Foundation and Blender Studio](https://studio.blender.org/films/) (CC BY).
 - The apps it installs (Jellyfin, Sonarr, Radarr and the others) are separate projects with their own licenses.
 

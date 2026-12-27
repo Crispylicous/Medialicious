@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Media stack installer for Proxmox, version @@VERSION@@
+# Medialicious media server installer for Proxmox, version @@VERSION@@
 #   Paste into the Proxmox shell:  bash -c "$(curl -fsSL @@BASE_URL@@/proxmox.sh)"
 # Asks a few questions, creates a Debian 13 VM and runs the normal installer inside it.
 # On the Proxmox host itself it only creates that one VM; nothing is installed there and no other VM is touched.

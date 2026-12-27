@@ -22,6 +22,8 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 button.warn { border-color: #6b5313; }
 button.ghost { background: none; }
+a.ghost { color: var(--accent); text-decoration: none; padding: 7px 12px; }
+a.ghost:hover { text-decoration: underline; }
 button.small { padding: 3px 9px; font-size: 12px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #1d2935; border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }

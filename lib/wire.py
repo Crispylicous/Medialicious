@@ -145,6 +145,11 @@ def jellyfin():
     auth = jf.post("/Users/AuthenticateByName", {"Username": E["ADMIN_USER"], "Pw": E["ADMIN_PASSWORD"]})
     tok = Api("http://127.0.0.1:8096", {"Authorization": f'{JF_AUTH}, Token="{auth["AccessToken"]}"'})
     ok("admin login works")
+    conf = tok.get("/System/Configuration")
+    if not conf.get("ServerName"):                       # otherwise apps and TVs show the container's random ID as the name
+        conf["ServerName"] = "Medialicious"
+        tok.post("/System/Configuration", conf)
+        ok("server name set (change it in Jellyfin: Dashboard, General)")
     have = {v["Name"] for v in tok.get("/Library/VirtualFolders")}
     for name, ctype, path in (("Movies", "movies", "/data/movies"), ("Shows", "tvshows", "/data/tv")):
         if name in have:
