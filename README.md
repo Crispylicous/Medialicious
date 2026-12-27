@@ -120,7 +120,7 @@ If the VPN doesn't connect it stops with an error instead of installing half a s
 
 ## Good to know
 - Use it only for things you're allowed to download and watch where you live.
-- **It's new.** It is tested on fresh Debian, Ubuntu and Proxmox machines, but not yet with every VPN provider, on a Raspberry Pi or with every graphics card.
+- **It's new.** It is tested on fresh Debian, Ubuntu and Proxmox machines, but not yet with a paid VPN provider, on a Raspberry Pi or with a graphics card.
   [Tell us how it went](https://github.com/Crispylicous/Medialicious/issues/new/choose).
 - **How it's made:** by one person as a hobby, with a lot of help from Claude for writing and testing the code.
 - It comes as is, without a guarantee. Keep a copy of anything you can't lose.
