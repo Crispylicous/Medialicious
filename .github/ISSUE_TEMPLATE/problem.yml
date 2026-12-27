@@ -1,0 +1,34 @@
+name: Something doesn't work
+description: The install stopped, an app doesn't work, or a guide is unclear.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. No question is too basic.
+        **This page is public.** Never paste passwords, `.env`, `credentials.txt`, `compose.yaml` or your WireGuard file.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you install it?
+      options:
+        - Proxmox, with the Proxmox command
+        - Debian or Ubuntu, in a VM
+        - Debian or Ubuntu, on its own computer
+        - Something else
+    validations: { required: true }
+  - type: textarea
+    id: selftest
+    attributes:
+      label: Self-test
+      description: "On the server run: sudo python3 /srv/media/installer/lib/selftest.py  and paste the result. If the install itself stopped, paste its last 20 lines. Remove your server's name and any addresses you don't want to share."
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "sudo media-update --check  tells you, or look at the first line of the install."

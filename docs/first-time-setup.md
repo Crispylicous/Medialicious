@@ -12,10 +12,11 @@ command, answer a few questions, and click through some web pages.
 |---|---|
 | **Proxmox** | Nothing to prepare. One command makes the VM and installs everything. See [Install on Proxmox](proxmox.md), then come back to step 2 |
 | **A spare PC or mini PC** | Install [Debian 13](https://www.debian.org/download) on it. This **erases that PC**. During the Debian install, leave the *root password* empty (your own user can then use `sudo`), and tick *SSH server* and *standard system utilities*; you don't need a desktop |
-| **Another VM program or a rented server** | Make a machine with Debian 12/13 or Ubuntu 22.04/24.04 |
+| **Another VM program** | Make a VM with Debian 12/13 or Ubuntu 22.04/24.04/26.04, connected to your home network (often called *bridged*) |
 
 It needs 4 GB of memory or more (2 GB is the minimum) and 100 GB of disk or more. Movies need the most room: count on 5 to 15 GB each.
 Use a machine that does nothing else, and connect it with a network cable if you can.
+**Not on a rented server:** its pages would be open to the whole internet. The installer refuses there.
 
 ## 2. Get your accounts ready
 All of these are optional, and you can add them later by running the command again.
@@ -40,12 +41,14 @@ See [Connect Claude](connect-claude.md) and [Use the free Claude plan](claude-fr
    `ssh yourname@address` with the user name you chose and the machine's address.
 2. Paste this and press Enter. It may ask for your password; nothing appears while you type it.
 ```
-curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh)"
 ```
 If it says `curl: command not found`, run `sudo apt update && sudo apt install -y curl` first.
+If it says `sudo: command not found` or that you are *not in the sudoers file*, type `su -`, enter the root password you chose while installing Debian, and then paste
+the command without the word `sudo`.
 
 ## 4. Answer the questions
-Pressing Enter takes the suggestion, which is fine for most.
+Every question comes with a short explanation and a recommendation. Pressing Enter takes the answer in brackets.
 
 | It asks | Answer |
 |---|---|
@@ -56,15 +59,20 @@ Pressing Enter takes the suggestion, which is fine for most.
 | Which VPN? | Its name, or `other` |
 | Tailscale auth key | Just press Enter and use the link |
 | Paste the WireGuard file | Open the file in a text editor, copy **everything**, paste, press Enter. It stays hidden while you paste. The connection is tried right away |
-| Add the Claude helper? | `y` only with a paid Claude plan or an API key |
+| Which country? | A country where your VPN has servers. Nearby is fastest |
+| Add the Claude helper? | `y` only with a paid Claude plan or an API key. [Is that safe?](claude-safety.md) |
+| Install security updates automatically? | `y` |
+| Tell you about new versions? | `y` |
+| Start the installation with these choices? | Check the list above it. `n` stops; then run the command again |
 
 Then it works by itself, usually 5 to 15 minutes. Leave the window open. If it closes anyway, run the same command again.
 
 ## 5. When it says "All done!"
-You see the address for watching, the address of your next step, and your **user name and password**.
+You see the address for watching, the address of your control page, and your **user name and password**.
 1. **Save that password now** in a password manager. It works in every app.
 2. Open the address behind **Watch:** and sign in to Jellyfin. It looks like `http://192.168.1.50:8096`, or `https://<your server>.ts.net` with
    Tailscale. If you see Jellyfin's home page, your server works.
+3. Open the address behind **Your server:** and **bookmark it**. It links to every app and shows whether all is well.
 
 If the self-test shows a red `FAIL`, see [below](#if-something-goes-wrong).
 
@@ -87,4 +95,5 @@ Safer still, and watching from elsewhere: [Recommendations](recommendations.md).
 | The VPN doesn't connect | Make a new WireGuard file on the VPN's website and run the command again. Each file can usually be used on one machine only |
 | A page doesn't open | Wait a few minutes after the install, and check that you typed `http://` and the number at the end |
 | It works at home but not elsewhere | Tailscale has to be on, on the phone or computer you are using |
-| A red `FAIL` in the self-test | Run it once more: `sudo python3 /srv/media/installer/lib/selftest.py`. Still there? Ask Claude, also possible with the [free plan](claude-free.md) |
+| A red `FAIL` in the self-test | Run it once more: `sudo python3 /srv/media/installer/lib/selftest.py`. Still there? Ask Claude, also possible with the [free plan](claude-free.md), or [ask on the project page](https://github.com/Crispylicous/Medialicious/issues/new/choose) |
+| "other software on this machine already uses these ports" | Something else runs there already. Use a fresh machine or VM; nothing was changed |

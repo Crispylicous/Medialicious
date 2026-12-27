@@ -5,6 +5,7 @@ work: finish the setup with you, find out why a movie isn't downloading, explain
 Everything on the server works without it.
 
 ## Before you decide
+**Is this safe?** [What it can reach, what stops it, and what the risks are](claude-safety.md). In short:
 - **Cost:** you need a paid Claude plan (Pro or higher), or an Anthropic API key that is billed by use. The free plan
   doesn't include this; [this page](claude-free.md) shows how to get help with it anyway.
 - **Access:** Claude gets full admin rights on this media server and nothing else. It has no logins for your other devices, and

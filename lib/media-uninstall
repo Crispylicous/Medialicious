@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# media-uninstall: remove the media server from this machine. Movies and shows are always kept.
+#   sudo media-uninstall
+set -euo pipefail
+ROOT=${MEDIA_ROOT:-/srv/media}
+BOT=mediabot
+say() { printf '%s\n' "$*"; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+main() {
+  [ "$(id -u)" = 0 ] || die "Run it with sudo:  sudo media-uninstall"
+  [ -f "$ROOT/.env" ] && [ -f "$ROOT/compose.yaml" ] || die "No media server found in $ROOT."
+  grep -q '^NTFY_TOPIC=' "$ROOT/.env" || die "$ROOT was not made by this installer. Nothing was changed."
+  if systemctl is-active --quiet media-update; then die "An update is running. Wait for it to finish first."; fi
+  local media ports entry a
+  media=$(sed -n 's/^MEDIA_DIR=//p' "$ROOT/.env" | tail -1)
+  ports=$(sed -n 's/^HTTPS_PORTS=//p' "$ROOT/.env" | tail -1)
+  # only these are ever deleted, by name; the media folder must not be inside one of them
+  local parts=(config bin control control-center docs installer backups .env compose.yaml compose.lab-novpn.yaml credentials.txt) p
+  for p in "${parts[@]}"; do
+    case "$media/" in "$ROOT/$p/"*) die "Your media folder is inside $ROOT/$p, which would be deleted. Move it first. Nothing was changed." ;; esac
+  done
+  say "This removes the media server: the apps, their settings, logins and watch history, and the Claude helper."
+  say
+  say "  Kept: your movies, shows and downloads in $media"
+  say "  Kept: Docker, Tailscale and everything else on this machine"
+  say
+  read -r -p "Type  remove  to go on, anything else stops: " a </dev/tty || die "Nothing was changed."
+  [ "$a" = remove ] || die "Nothing was changed."
+
+  say "Stopping and removing the apps ..."
+  systemctl disable --now media-selftest.timer mediactl-runner media-vpn-apps >/dev/null 2>&1 || true
+  (cd "$ROOT" && docker compose --profile '*' down -v --rmi all --remove-orphans >/dev/null 2>&1) || say "  Some containers or images could not be removed; see: sudo docker ps -a"
+  docker images -q ghcr.io/recyclarr/recyclarr | sort -u | xargs -r docker rmi >/dev/null 2>&1 || true   # used now and then, not part of the list above
+  if command -v tailscale >/dev/null; then
+    for entry in $ports; do tailscale serve --https="${entry#*:}" off >/dev/null 2>&1 || true; done
+  fi
+  say "Removing services and commands ..."
+  if id "$BOT" >/dev/null 2>&1; then
+    local uid; uid=$(id -u "$BOT")
+    pkill -KILL -u "$BOT" 2>/dev/null || true; sleep 1
+    userdel -r "$BOT" >/dev/null 2>&1 || say "  Could not remove the user $BOT."
+    rm -f "/etc/systemd/system/user-$uid.slice.d/50-fence.conf"; rmdir "/etc/systemd/system/user-$uid.slice.d" 2>/dev/null || true
+  fi
+  rm -f /etc/sudoers.d/90-$BOT /etc/sudoers.d/.90-$BOT.off /var/log/$BOT-sudo.log /etc/systemd/system/mediaclaude.slice \
+    /etc/systemd/system/{mediactl-runner.service,media-selftest.service,media-selftest.timer,media-vpn-apps.service} \
+    /var/log/media-selftest.log /var/log/media-update.log /usr/local/sbin/{media-bot,media-passwd,media-claude-key,media-update}
+  systemctl daemon-reload
+  for p in "${parts[@]}"; do rm -rf -- "${ROOT:?}/$p"; done
+  rm -f -- "${ROOT:?}"/compose.yaml.bak-*
+  rmdir "$ROOT" 2>/dev/null || true          # only if nothing is left in it
+  rm -f /usr/local/sbin/media-uninstall
+  say
+  say "Done. Your movies and shows are still in $media"
+  say "To delete those too:  sudo rm -r $media"
+}
+main "$@"

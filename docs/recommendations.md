@@ -82,7 +82,7 @@ You don't need to open anything from the internet to the server, not for the VPN
 - On the server, `sudo python3 /srv/media/installer/lib/selftest.py` still passes.
 
 ## A few more habits
-- **Keep the system updated:** `sudo apt install unattended-upgrades` installs security updates by itself.
+- **Keep it updated:** the system installs its own security fixes. Install new versions of the media server with `sudo media-update`, and restart it about once a month.
 - **Back up** `/srv/media` without the media folder. Movies can be downloaded again, your settings can't.
 - **One login per person,** and only you as admin.
 - **Give the server only the NAS folder it needs,** with its own NAS user, not your whole NAS.

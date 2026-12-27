@@ -16,7 +16,7 @@ bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/late
 ```
 
 ## 2. Questions about the VM
-Enter takes the suggestion.
+Every question explains itself and has a recommendation. Enter takes the answer in brackets.
 
 | It asks | Answer |
 |---|---|
@@ -36,7 +36,7 @@ The normal installer now runs inside the VM, in the same window. The questions a
 
 Keep the window open until it says it is done. If the window closes, the VM stays: go to the VM's **Console**, log in as `admin` and run
 ```
-curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh)"
 ```
 
 ## Two different passwords
@@ -47,7 +47,9 @@ curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download
 **Backups.** In Proxmox: **Datacenter > Backup > Add**, choose this VM. If all your movies are on its disk, the backups get big. A separate
 disk for movies (below) can be left out: untick **Backup** on that disk.
 
-**Update or change something.** In the VM's Console, run the install command from step 3 again.
+**Update.** In the VM's Console: `sudo media-update`.
+
+**Change something** (add a VPN, Tailscale or Claude). In the VM's Console, run the install command from step 3 again.
 
 **Make the disk bigger.** In Proxmox: the VM > **Hardware** > the hard disk > **Disk Action > Resize**. Then in the VM's Console:
 ```
@@ -78,5 +80,5 @@ Once the VM has it, run the install command again, then turn it on in Jellyfin: 
 | this host can't reach the VM | Often a VLAN. Use the VM's Console, as described in step 3 |
 | the installer stopped before the end | Run the install command in the VM's Console. It continues where it stopped |
 
-Prefer to make the VM yourself? Any VM with Debian 12/13 or Ubuntu 22.04/24.04 works: use the normal command in it.
+Prefer to make the VM yourself? Any VM with Debian 12/13 or Ubuntu 22.04/24.04/26.04 works: use the normal command in it.
 Use a VM, not a container: that is what this is tested with.

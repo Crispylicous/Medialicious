@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Medialicious media server installer.  Usage:  curl -fsSL <url>/install.sh | sudo bash
+# Medialicious media server installer.  Usage:  sudo bash -c "$(curl -fsSL <url>/install.sh)"
 #                                 sudo bash install.sh [--yes] [--phase N]
 # Safe to re-run: existing secrets, users and keys are kept.
 # Unattended: set MS_* variables (see ask() calls below) and pass --yes.
 set -euo pipefail
 
-VERSION=0.6.1
+VERSION=0.7.0
 ROOT=${MS_ROOT:-/srv/media}
 BOT=mediabot
 GLUETUN_IMAGE=qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027   # new version: also run tests/make-vpn-places.py
@@ -31,14 +31,23 @@ if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; Y=$'\e[33m'; R=$'\e[31m'; N=$'\e[0m';
 step() { echo; echo "${B}==> $*${N}"; }
 ok()   { echo "  ${G}ok${N}  $*"; }
 warn() { echo "  ${Y}!!${N}  $*"; }
-die()  { echo "  ${R}error:${N} $*" >&2; exit 1; }
+DIED=0
+die()  { DIED=1; echo "  ${R}error:${N} $*" >&2; exit 1; }
 
 # Stopped halfway (Ctrl-C, closed terminal): stop for real and leave no key file or trial container behind.
 TRIAL_ENV="" TRIAL_NAME=media-vpn-trial TS_PID=""
 cleanup() {
+  local rc=$?
+  if [ $rc != 0 ] && [ $rc != 129 ] && [ $rc != 130 ] && [ $DIED = 0 ] && [ $BASHPID = $$ ]; then      # never stop without a word
+    echo >&2; echo "  ${R}The installer stopped unexpectedly${N} (code $rc${LAST_CMD:+, at: $LAST_CMD})." >&2
+    echo "  Run the same command again; it continues where it stopped. If it stops here again, please report this line:" >&2
+    echo "  https://github.com/Crispylicous/Medialicious/issues/new/choose" >&2
+  fi
   if [ -n "$TS_PID" ]; then kill "$TS_PID" 2>/dev/null || true; fi
   if [ -n "$TRIAL_ENV" ]; then rm -f "$TRIAL_ENV"; docker rm -f "$TRIAL_NAME" >/dev/null 2>&1 || true; fi
 }
+LAST_CMD=""
+set -E; trap 'LAST_CMD="line $LINENO"' ERR      # only the line: the command itself could contain a password
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'echo; echo "  Stopped. Nothing is broken: run the same command again to continue."; exit 130' INT TERM
@@ -69,7 +78,7 @@ ask_yn() {   # like ask, but insists on a yes or a no
 yesno() { case "${1,,}" in y|yes|true|1) return 0 ;; *) return 1 ;; esac; }
 
 gen_hex()  { openssl rand -hex "${1:-16}"; }                      # 32 hex chars = *arr API key format
-gen_pass() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c "${1:-24}"; }
+gen_pass() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c "${1:-24}"; }
 
 # .env handling: values are kept once written, so re-runs never rotate secrets.
 ENVF=$ROOT/.env
@@ -110,6 +119,18 @@ apt_install() {   # apt_install pkg...  (fails loudly)
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y -qq "$@" >/dev/null || die "could not install: $*"
 }
 
+keep_three() {   # keep_three FILE... : delete all but the three newest (no files at all is fine too)
+  local all=() x
+  for x in "$@"; do if [ -f "$x" ]; then all+=("$x"); fi; done
+  [ ${#all[@]} -gt 3 ] || return 0
+  ls -1t -- "${all[@]}" | tail -n +4 | while IFS= read -r x; do rm -f -- "$x"; done
+}
+
+own_address() {   # what to type to reach this server without Tailscale
+  if [ -n "$(env_get BIND)" ]; then echo localhost; return; fi
+  ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}'
+}
+
 run_phase() { [ -z "$ONLY_PHASE" ] || [ "$ONLY_PHASE" = "$1" ]; }
 
 # ================================================================== phase 1: bootstrap
@@ -119,13 +140,18 @@ preflight() {
   # read os-release in a subshell: it defines VERSION, which would clobber ours
   OS_ID=$(. /etc/os-release; echo "$ID"); OS_CODENAME=$(. /etc/os-release; echo "${VERSION_CODENAME:-}")
   local pretty; pretty=$(. /etc/os-release; echo "$PRETTY_NAME")
-  case "$OS_ID" in debian|ubuntu) ;; *) die "supported: Debian 12/13, Ubuntu 22.04/24.04 (found $pretty)";; esac
+  case "$OS_ID" in debian|ubuntu) ;; *) die "this needs Debian 12/13 or Ubuntu 22.04/24.04/26.04 (this machine has $pretty)";; esac
   # a Proxmox host is Debian too, but this belongs in a VM: here the apps (and the Claude helper) would sit next to every other VM
   if [ -d /etc/pve ] || command -v pveversion >/dev/null; then
     die "this is a Proxmox host. Use the Proxmox command from the project page instead: it makes a VM and installs everything inside it"
   fi
   [ -n "$OS_CODENAME" ] || die "cannot tell the OS release codename"
-  ok "$pretty, $(uname -m)"
+  local rel; rel=$(. /etc/os-release; echo "${VERSION_ID:-0}")
+  case "$OS_ID:$rel" in
+    debian:12|debian:13|ubuntu:22.04|ubuntu:24.04|ubuntu:26.04) ok "$pretty, $(uname -m)" ;;
+    debian:[0-9]|debian:1[01]|ubuntu:1*|ubuntu:20.*|ubuntu:21.*) die "$pretty is too old. Install Debian 13 or Ubuntu 24.04 and run this again" ;;
+    *) warn "$pretty has not been tested with this installer. It may work; Debian 13 and Ubuntu 24.04 are known to" ;;
+  esac
   case "$(uname -m)" in x86_64|aarch64) ;; *) die "needs a 64-bit x86 or ARM CPU";; esac
   local mem_mb disk_gb
   mem_mb=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
@@ -140,17 +166,83 @@ preflight() {
     [ "$disk_gb" -ge 20 ] || die "needs at least 20 GB free on / (found ${disk_gb} GB); 100 GB is recommended"
     local disk_total; disk_total=$(df -BG --output=size / | tail -1 | tr -dc 0-9)
     if [ "$disk_total" -ge 95 ]; then ok "disk ${disk_gb} GB free on / (of ${disk_total} GB)"
-    else warn "disk ${disk_gb} GB free on /: works, but 100 GB+ is recommended (Jellyfin metadata + transcode cache grow with the library; downloads too if media is on this disk)"; fi
+    else warn "disk ${disk_gb} GB free on /: works, but 100 GB or more is better. Movies and artwork fill it up"; fi
   fi
   [ -c /dev/net/tun ] && ok "/dev/net/tun present (VPN + Tailscale)" || warn "/dev/net/tun missing: VPN and Tailscale need it (LXC: enable TUN)"
-  if ls /dev/dri/renderD* >/dev/null 2>&1; then ok "GPU found ($(ls /dev/dri/renderD* | head -1)), Jellyfin can use it"
-  else warn "no GPU (/dev/dri): Jellyfin transcodes on the CPU"; fi
+  if in_wsl; then ok "Linux inside Windows: the processor converts video when needed, the graphics card isn't used yet"
+  elif ls /dev/dri/renderD* >/dev/null 2>&1; then ok "GPU found ($(ls /dev/dri/renderD* | head -1)), Jellyfin can use it"
+  else ok "no graphics card found: that is fine, the processor converts video when needed"; fi
   local miss=()
   for c in curl openssl gpg python3; do command -v $c >/dev/null || miss+=("$c"); done
   if [ ${#miss[@]} -gt 0 ]; then
     apt_install curl openssl gpg python3 ca-certificates
     ok "installed ${miss[*]}"
   fi
+  [ -f "$ENVF" ] || check_free
+}
+
+# First install only: another Jellyfin, web server or Docker setup may already use our ports or names.
+# Better to say so now, in plain words, than to fail halfway with a Docker error.
+check_free() {
+  local busy="" p who c
+  if command -v ss >/dev/null; then
+    for p in 8096 5055 8989 7878 9696 8080 8081 6767 3002 3003 3004; do
+      if [ -n "$(ss -Hltn "sport = :$p" 2>/dev/null)" ]; then
+        who=$(ss -Hltnp "sport = :$p" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -1)
+        busy="$busy $p${who:+($who)}"
+      fi
+    done
+  fi
+  if [ -n "$busy" ]; then
+    die "other software on this machine already uses these ports:$busy. This installer needs a machine of its own: use a fresh one, or remove that software first. Nothing was changed"
+  fi
+  # the apps listen on every address of this machine: fine at home behind a router, not on a rented server
+  local addr; addr=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+  if [ -n "$addr" ] && [ "${MS_ALLOW_PUBLIC:-n}" != y ] && ! [[ "$addr" =~ ^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.) ]]; then
+    die "this machine is directly on the internet ($addr), so strangers could reach every page of the media server. Install it at home behind a router. Nothing was changed"
+  fi
+  if command -v docker >/dev/null; then
+    c=$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -xE 'jellyfin|gluetun|qbittorrent|sabnzbd|prowlarr|byparr|sonarr|radarr|bazarr|seerr|https-fix|decluttarr|mediactl|claude-center|gatus|deunhealth' | tr '\n' ' ' || true)
+    [ -z "$c" ] || die "there are already containers named: $c. This installer needs a machine of its own: use a fresh one, or remove those first. Nothing was changed"
+  fi
+}
+
+# Security fixes for the system itself, by the distribution's own tool. Never restarts the machine by itself.
+auto_security_updates() {
+  step "Security updates"
+  if ! yesno "${MS_AUTO_SECURITY:-y}"; then ok "left as they are, as you chose"; return 0; fi
+  if ! dpkg -s unattended-upgrades >/dev/null 2>&1; then apt_install unattended-upgrades; fi
+  if [ -z "$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null)" ]; then
+    printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' >/etc/apt/apt.conf.d/20auto-upgrades
+  fi
+  if apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -q '"1"'; then ok "$OS_ID installs its security updates by itself, every day"
+  else ok "automatic updates are switched off on this machine; left that way"; fi
+}
+
+# Before a new version changes anything: a copy of all settings, so there is a way back. Not the media, and not what
+# Jellyfin can download again (artwork). The apps are stopped, or their databases could be copied half-written.
+backup_settings() {
+  [ -f "$ENVF" ] && [ -f "$ROOT/compose.yaml" ] || return 0
+  local from; from=$(env_get INSTALLED_VERSION)
+  if [ "$from" = "$VERSION" ]; then return 0; fi
+  step "Backing up your settings (${from:-older version} -> $VERSION)"
+  local dir=$ROOT/backups f skip need free apps
+  f=$dir/settings-${from:-old}-$(date +%Y%m%d-%H%M%S).tar.gz
+  install -d -m 700 "$dir"
+  skip=(--exclude=config/jellyfin/metadata --exclude=config/jellyfin/cache --exclude=config/jellyfin/log --exclude=config/jellyfin/transcodes
+        --exclude='config/*/logs' --exclude='config/*/MediaCover' --exclude='*.sock' --exclude='*.pid')
+  local what=() x; for x in .env compose.yaml config control control-center; do if [ -e "$ROOT/$x" ]; then what+=("$x"); fi; done
+  need=$( (cd "$ROOT" && du -sm "${skip[@]}" "${what[@]}" 2>/dev/null || true) | awk '{s+=$1} END{print s+0}')
+  free=$(df -BM --output=avail "$ROOT" | tail -1 | tr -dc 0-9)
+  if [ "$free" -lt $((need + 1024)) ]; then warn "not enough free space for a backup ($need MB needed), going on without one"; return 0; fi
+  # not the Claude panel: the owner may be running this very update from there
+  apps=$(cd "$ROOT" && docker compose ps --services 2>/dev/null | grep -vx claude-center | tr '\n' ' ' || true)
+  if [ -n "$apps" ]; then (cd "$ROOT" && docker compose stop $apps >/dev/null 2>&1) || true; fi
+  local rc=0
+  (cd "$ROOT" && umask 077 && tar -czf "$f" --warning=no-file-changed "${skip[@]}" "${what[@]}") || rc=$?
+  if [ $rc -le 1 ] && gzip -t "$f" 2>/dev/null; then ok "saved: $f ($(du -h "$f" | cut -f1), only root can read it)"
+  else rm -f "$f"; [ -z "$apps" ] || (cd "$ROOT" && docker compose start $apps >/dev/null 2>&1) || true; die "the backup failed, so nothing was updated"; fi
+  keep_three "$dir"/settings-*.tar.gz
 }
 
 # Time zone of the network the server is on (public IP lookup), for machines still on UTC.
@@ -166,8 +258,17 @@ detect_tz() {
   return 0
 }
 
+will_ask() { [ $ASSUME_YES = 0 ] && [ $HAVE_TTY = 1 ] && [ -z "${!1:-}" ]; }    # is this question going to be asked?
+rec() { echo "  ${G}Recommended:${N} $*"; }       # one clear advice with every question
+
 questions() {
-  step "A few questions (Enter keeps the default)"
+  step "A few questions"
+  if will_ask MS_TZ; then
+    echo "  Every question comes with a recommendation. Not sure? Follow it. Pressing Enter takes the answer in [brackets]."
+    echo "  You can change your answers later by running the same command again."
+    echo
+    echo "  ${B}Time zone.${N} So that dates and the nightly check are right."
+  fi
   local tz; tz=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo UTC)
   local tz_now; tz_now=$(env_get TZ)
   tz=${tz_now:-$tz}
@@ -182,6 +283,7 @@ questions() {
         echo "  e.g. America/Los_Angeles, America/New_York, Europe/London (list: timedatectl list-timezones)."
       fi ;;
   esac
+  if will_ask MS_TZ; then rec "Enter if it is your own time zone. Otherwise type a big city near you."; fi
   ask MS_TZ "Time zone" "$tz"
   while [ ! -f "/usr/share/zoneinfo/$MS_TZ" ]; do
     local found; found=$(find_tz "$MS_TZ")
@@ -192,19 +294,29 @@ questions() {
   done
 
   local old_media; old_media=$(env_get MEDIA_DIR)
+  if will_ask MS_MEDIA_DIR; then
+    echo
+    echo "  ${B}Where to keep movies and shows.${N} They need the most room: count on 5 to 15 GB for a movie. This machine's own disk"
+    echo "  has $(df -BG --output=avail / | tail -1 | tr -dc 0-9) GB free."
+    rec "Enter, unless you already connected a big disk or NAS. Then type its folder, like /mnt/media."
+  fi
   while :; do
-    ask MS_MEDIA_DIR "Folder for movies, shows and downloads (Enter is fine; or a big disk / NAS folder like /mnt/media)" "${old_media:-$ROOT/data}"
+    ask MS_MEDIA_DIR "Folder for movies, shows and downloads" "${old_media:-$ROOT/data}"
     media_dir_ok && break
     if [ $ASSUME_YES = 1 ] || [ $HAVE_TTY = 0 ]; then die "MS_MEDIA_DIR is not usable (see above)"; fi
     MS_MEDIA_DIR=""
   done
 
+  ask_who
   MS_DOMAIN=${MS_DOMAIN:-$(env_get DOMAIN)}       # own-domain HTTPS is not built yet, so it isn't asked
   if tailscale status >/dev/null 2>&1; then MS_USE_TS=${MS_USE_TS:-y}
   else
-    echo
-    echo "  Tailscale is a free private network: it lets you watch and manage from anywhere, and nobody else can get in."
-    echo "  Without it, the server only works on your home network. You can also add it later."
+    if will_ask MS_USE_TS; then
+      echo
+      echo "  ${B}Watching away from home.${N} Tailscale is a free private network: it lets you watch and manage from anywhere, and nobody"
+      echo "  else can get in. Without it, the server only works on your home network. You can also add it later."
+      rec "y if you ever want to watch outside your home, n if you only watch at home."
+    fi
     ask_yn MS_USE_TS "Use Tailscale? (y/n)" "y"
     if yesno "$MS_USE_TS" && [ -z "${MS_TS_AUTHKEY:-}" ] && [ $ASSUME_YES = 0 ] && [ $HAVE_TTY = 1 ]; then
       echo "  Easiest: just press Enter here and sign in through a link in a minute."
@@ -214,6 +326,71 @@ questions() {
   fi
   ask_vpn
   ask_claude
+  ask_upkeep
+  confirm_answers
+}
+
+# Looking after itself. The answers are kept in .env, so an update doesn't change them.
+ask_upkeep() {
+  local def=y; if [ "$(env_get AUTO_SECURITY)" = no ]; then def=n; fi
+  if will_ask MS_AUTO_SECURITY; then
+    echo
+    echo "  ${B}Security updates.${N} $(. /etc/os-release; echo "$NAME") can install its own security fixes every day. It never restarts the machine by itself."
+    rec "y. It keeps the server safe without you thinking about it."
+  fi
+  ask_yn MS_AUTO_SECURITY "Install security updates automatically? (y/n)" "$def"
+  def=y; if [ "$(env_get UPDATE_CHECK)" = no ]; then def=n; fi
+  if will_ask MS_UPDATE_CHECK; then
+    echo
+    echo "  ${B}New versions of Medialicious.${N} Your start page can tell you when there is one."
+    echo "  For that the server looks at GitHub once a day. Nothing is installed until you say so."
+    rec "y."
+  fi
+  ask_yn MS_UPDATE_CHECK "Tell you about new versions? (y/n)" "$def"
+}
+
+# Everything in one view before the installation starts.
+confirm_answers() {
+  if [ $ASSUME_YES = 1 ] || [ $HAVE_TTY = 0 ]; then return 0; fi
+  local vpn="no: Jellyfin only, for your own files"
+  if yesno "${MS_USE_VPN:-n}"; then vpn=${MS_VPN_PROVIDER:-$(env_get VPN_PROVIDER)}; if [ "$vpn" = custom ]; then vpn="your own WireGuard file"; fi
+    vpn="yes, through $vpn${MS_VPN_COUNTRY:+ ($MS_VPN_COUNTRY)}"; fi
+  yn() { if yesno "${1:-n}"; then echo yes; else echo no; fi; }
+  step "Your choices"
+  echo "  Time zone:                    $MS_TZ"
+  echo "  Movies and shows in:          $MS_MEDIA_DIR"
+  echo "  Who can open it:              $(if yesno "${MS_LOCAL_ONLY:-n}"; then echo "only this computer"; else echo "every device in your home"; fi)"
+  echo "  Watch away from home:         $(yn "${MS_USE_TS:-n}")"
+  echo "  Downloads:                    $vpn"
+  echo "  Claude helper:                $(yn "${MS_USE_CLAUDE:-n}")"
+  echo "  Automatic security updates:   $(yn "$MS_AUTO_SECURITY")"
+  echo "  Tell you about new versions:  $(yn "$MS_UPDATE_CHECK")"
+  echo
+  local go=""; ask_yn go "Start the installation with these choices? (y/n)" "y"
+  yesno "$go" || die "stopped, nothing was installed. Run the same command again to answer differently"
+}
+
+# Someone's own computer (a desktop, or Linux inside Windows) rather than a server?
+in_wsl() { grep -qi microsoft /proc/version 2>/dev/null; }
+personal_computer() {
+  in_wsl || [ -e /etc/systemd/system/display-manager.service ]   # a desktop login screen
+}
+# Who may open the pages: every device on the home network (MS_LOCAL_ONLY=n), or only this computer (y). Asked only on a
+# personal computer: on a server "only this computer" would leave nobody able to watch.
+ask_who() {
+  local def=n; if [ -n "$(env_get BIND)" ]; then def=y; fi
+  if ! personal_computer && [ $def = n ]; then MS_LOCAL_ONLY=${MS_LOCAL_ONLY:-n}; fi
+  if will_ask MS_LOCAL_ONLY; then
+    echo
+    echo "  ${Y}This looks like a personal computer.${N} Who should be able to open the media server?"
+    echo "  - Every device in your home (TVs, phones, laptops): needed to watch on anything but this computer."
+    echo "    Everyone on the same network then sees the sign-in pages. Fine at home. Don't choose this on a laptop that"
+    echo "    you also use on other people's Wi-Fi, such as a cafe, school or hotel."
+    echo "  - Only this computer: safest. Nothing is opened to the network. You can change it by running this again."
+    rec "n on a computer that stays at home, y on a laptop you take with you."
+    [ "$def" = y ] || def=""
+  fi
+  ask_yn MS_LOCAL_ONLY "Only this computer? (y = only this one, n = every device in your home)" "$def"
 }
 
 # The Claude helper is a choice: it gets full admin rights on this server, so it is never switched on by just pressing Enter.
@@ -223,13 +400,19 @@ claude_enabled() {
 }
 ask_claude() {
   local def=n; if claude_enabled; then def=y; fi
-  if [ $ASSUME_YES = 0 ] && [ $HAVE_TTY = 1 ] && [ -z "${MS_USE_CLAUDE:-}" ]; then
+  if [ $def = n ] && [ -z "${MS_USE_CLAUDE:-}" ] && personal_computer; then
+    echo; echo "  The Claude helper is not offered here: it gets admin rights, and on a personal computer that includes your own files."
+    echo "  It is meant for a machine or VM that is only a media server."
+    MS_USE_CLAUDE=n; return 0
+  fi
+  if will_ask MS_USE_CLAUDE; then
     echo
-    echo "  Optional: Claude, an AI helper on this server. You open a page, type what you want in plain words, and it does it:"
+    echo "  ${B}Optional: Claude,${N} an AI helper on this server. You open a page, type what you want in plain words, and it does it:"
     echo "  finishing the setup with you, fixing a stuck download, explaining an alert."
     echo "  - It needs a paid Claude plan (Pro or higher) or an Anthropic API key. You sign in later, on its own page."
     echo "  - It gets full admin rights on this server, and only this one: no access to your other devices. What it reads here to help you (logs, settings) goes to Anthropic."
     echo "  - Everything works without it, and you can add or remove it any time by running this again."
+    if [ $def = n ]; then rec "n, unless you already pay for Claude and this machine is only a media server. You can add it later."; fi
   fi
   ask_yn MS_USE_CLAUDE "$( [ $def = y ] && echo 'Keep the Claude helper' || echo 'Add the Claude helper' )? (y/n)" "$def"
 }
@@ -275,8 +458,9 @@ ask_vpn() {
     MS_USE_VPN=y; MS_VPN_PROVIDER=""
   elif [ $interactive = 1 ] && [ -z "${MS_USE_VPN:-}" ]; then
     echo
-    echo "  Downloading movies and shows needs a paid VPN account that offers WireGuard (Mullvad, Proton VPN, Surfshark, ...)."
+    echo "  ${B}Downloading.${N} That needs a paid VPN account that offers WireGuard (Mullvad, Proton VPN, Surfshark, ...)."
     echo "  Without one you get Jellyfin only: watching your own files. You can add the VPN later by running this again."
+    rec "y if you have such an account. If not, n for now: see how you like Jellyfin first."
   fi
   if [ -n "${MS_WG_KEY:-}${MS_WG_CONF:-}" ]; then MS_USE_VPN=${MS_USE_VPN:-y}; fi      # unattended: a key means yes
   ask_yn MS_USE_VPN "Do you have a VPN account to use for downloads? (y/n)" "n"
@@ -323,6 +507,9 @@ ask_vpn() {
     MS_WG_CONF="" MS_WG_KEY=""
   done
   MS_VPN_COUNTRY=${MS_VPN_COUNTRY:-}
+  if [ $interactive = 1 ] && [ "$MS_VPN_PROVIDER" != custom ] && [ -z "$MS_VPN_COUNTRY" ]; then
+    echo; rec "a country near you is usually fastest. Enter takes Switzerland."
+  fi
   while [ "$MS_VPN_PROVIDER" != custom ]; do
     ask MS_VPN_COUNTRY "Which country should downloads go through?" "Switzerland"
     if p=$(vpn_helper place "$MS_VPN_PROVIDER" "$MS_VPN_COUNTRY"); then MS_VPN_COUNTRY=$p; break; fi
@@ -425,7 +612,7 @@ tailscale_link() {
 }
 
 install_tailscale() {
-  yesno "${MS_USE_TS:-n}" || { step "Tailscale"; warn "skipped: reachable on the local network only"; return; }
+  yesno "${MS_USE_TS:-n}" || { step "Tailscale"; ok "not used: no access from outside your home"; return; }
   step "Tailscale"
   if ! command -v tailscale >/dev/null; then
     curl -fsSL "https://pkgs.tailscale.com/stable/$OS_ID/$OS_CODENAME.noarmor.gpg" -o /usr/share/keyrings/tailscale-archive-keyring.gpg
@@ -483,6 +670,14 @@ write_settings() {
   fi
   unset MS_WG_KEY MS_WG_PSK
   if yesno "${MS_USE_CLAUDE:-n}"; then env_set CLAUDE yes; else env_set CLAUDE no; fi
+  # where updates come from: the bootstrap passes the address of its own release; updates want the newest one
+  if [[ "${MS_BASE_URL:-}" =~ ^https?://[A-Za-z0-9._:/-]+$ ]]; then
+    env_set UPDATE_URL "$(sed -E 's#/releases/download/v[0-9.]+/?$#/releases/latest/download#' <<<"$MS_BASE_URL")"
+  fi
+  if yesno "${MS_UPDATE_CHECK:-y}"; then env_set UPDATE_CHECK yes; else env_set UPDATE_CHECK no; fi
+  if yesno "${MS_AUTO_SECURITY:-y}"; then env_set AUTO_SECURITY yes; else env_set AUTO_SECURITY no; fi
+  if yesno "${MS_LOCAL_ONLY:-n}"; then env_set BIND "127.0.0.1:"; ok "only this computer can open the media server"
+  else env_set BIND ""; fi
   chmod 600 "$ENVF"
   ok "settings in $ENVF (root only, $(grep -c = "$ENVF") values)"
   # credentials.txt: what the user needs to log in, nothing else
@@ -601,14 +796,15 @@ write_server_guide() {
   install -d -m 755 "$cc"
   local host lan ts os cores mem disk_root disk_media gpu media dl vpn lab ver
   host=$(hostname)
-  lan=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+  lan=$(own_address)
   ts=$( (tailscale status --json 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin)["Self"]; print(s["DNSName"].rstrip(".")+" ("+s["TailscaleIPs"][0]+")")') 2>/dev/null || echo "not connected")
   os=$(. /etc/os-release; echo "$PRETTY_NAME")
   cores=$(nproc); mem=$(awk '/MemTotal/{printf "%.1f GB", $2/1048576}' /proc/meminfo)
   media=$(env_get MEDIA_DIR)
   disk_root=$(df -h --output=avail,size / | tail -1 | awk '{print $1" free of "$2}')
   disk_media=$(df -h --output=avail,size "$media" 2>/dev/null | tail -1 | awk '{print $1" free of "$2}')
-  if ls /dev/dri/renderD* >/dev/null 2>&1; then gpu="yes ($(ls /dev/dri/renderD* | head -1)); passed to Jellyfin, turn it on in Jellyfin -> Dashboard -> Playback"; else gpu="none (Jellyfin transcodes on the CPU)"; fi
+  if in_wsl; then gpu="not usable inside Windows (Jellyfin transcodes on the CPU)"
+  elif ls /dev/dri/renderD* >/dev/null 2>&1; then gpu="yes ($(ls /dev/dri/renderD* | head -1)); passed to Jellyfin, turn it on in Jellyfin -> Dashboard -> Playback"; else gpu="none (Jellyfin transcodes on the CPU)"; fi
   vpn=$(env_get VPN_PROVIDER); lab=$(env_get LAB_NOVPN); ver=$VERSION
   local tsn https_txt e a hp u; tsn=$(env_get TS_NAME)
   if [ -n "$tsn" ] && [ -n "$(env_get HTTPS_PORTS)" ]; then
@@ -913,8 +1109,9 @@ write_compose() {
   step "Compose file"
   local f=$ROOT/compose.yaml
   [ -f "$f" ] && cp -a "$f" "$f.bak-$(date +%Y%m%d-%H%M%S)"
+  keep_three "$f".bak-*
   cat >"$f" <<'EOF'
-# Media stack: written by the media stack installer. Settings and secrets: .env (root only).
+# Written by the Medialicious installer, and written again by every update: your own changes here would be lost. Settings and secrets: .env (root only).
 # Profiles: "downloads" (VPN + download apps) is on when a VPN is configured.
 #   docker compose ps | logs -f <app> | restart <app> | pull && up -d
 
@@ -953,7 +1150,7 @@ services:
     # refuses to start when the card is missing or its driver loads a moment later than Docker.
     device_cgroup_rules: ["c 226:* rw"]
     networks: { media: { ipv4_address: 172.31.240.3 } }
-    ports: ["8096:8096"]
+    ports: ["${BIND:-}8096:8096"]
     volumes: [./config/jellyfin:/config, jellyfin-cache:/cache, "${MEDIA_DIR}:/data", /dev/dri:/dev/dri]
     healthcheck: { test: ["CMD", "curl", "-f", "http://localhost:8096/health"], interval: 30s, timeout: 10s, retries: 3, start_period: 5m }
     labels: { deunhealth.restart.on.unhealthy: "true" }
@@ -985,9 +1182,9 @@ services:
       FIREWALL_OUTBOUND_SUBNETS: 172.31.240.0/24
       VERSION_INFORMATION: "off"
     ports:
-      - "9696:9696"   # Prowlarr
-      - "8080:8080"   # qBittorrent
-      - "8081:8081"   # SABnzbd
+      - "${BIND:-}9696:9696"   # Prowlarr
+      - "${BIND:-}8080:8080"   # qBittorrent
+      - "${BIND:-}8081:8081"   # SABnzbd
     volumes: [./config/gluetun:/gluetun]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- --timeout=5 https://cloudflare.com >/dev/null 2>&1 || wget -qO- --timeout=5 https://www.google.com >/dev/null 2>&1"]
@@ -1060,7 +1257,7 @@ services:
     image: lscr.io/linuxserver/sonarr:4.0.20@sha256:673dc4609a5672bc8e46069c86ffcea283a86b48d34a6c93d8da8c24a1b87571
     environment: { <<: *lsio-env }
     networks: { media: { ipv4_address: 172.31.240.10 } }
-    ports: ["8989:8989"]
+    ports: ["${BIND:-}8989:8989"]
     volumes: [./config/sonarr:/config, "${MEDIA_DIR}:/data"]
     stop_grace_period: 1m
     healthcheck: { test: ["CMD", "curl", "-f", "http://localhost:8989/ping"], interval: 30s, timeout: 10s, retries: 3, start_period: 3m }
@@ -1073,7 +1270,7 @@ services:
     image: lscr.io/linuxserver/radarr:6.4.4@sha256:ade5937813c6ae415b29db729386e53fea3ecf067a019849bafbe2d2a6ec02ba
     environment: { <<: *lsio-env }
     networks: { media: { ipv4_address: 172.31.240.11 } }
-    ports: ["7878:7878"]
+    ports: ["${BIND:-}7878:7878"]
     volumes: [./config/radarr:/config, "${MEDIA_DIR}:/data"]
     stop_grace_period: 1m
     healthcheck: { test: ["CMD", "curl", "-f", "http://localhost:7878/ping"], interval: 30s, timeout: 10s, retries: 3, start_period: 3m }
@@ -1086,7 +1283,7 @@ services:
     image: lscr.io/linuxserver/bazarr:1.6.3@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa
     environment: { <<: *lsio-env }
     networks: { media: { ipv4_address: 172.31.240.12 } }
-    ports: ["6767:6767"]
+    ports: ["${BIND:-}6767:6767"]
     volumes: [./config/bazarr:/config, "${MEDIA_DIR}:/data"]
     healthcheck: { test: ["CMD", "curl", "-f", "http://localhost:6767"], interval: 30s, timeout: 10s, retries: 3, start_period: 2m }
 
@@ -1097,7 +1294,7 @@ services:
     image: seerr/seerr:v3.5.2@sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2
     environment: { <<: *lsio-env }
     networks: { media: { ipv4_address: 172.31.240.13 } }
-    ports: ["5055:5055"]
+    ports: ["${BIND:-}5055:5055"]
     volumes: [./config/seerr:/app/config]
     healthcheck: { test: ["CMD", "wget", "-qO-", "http://localhost:5055/api/v1/status"], interval: 30s, timeout: 10s, retries: 3, start_period: 2m }
 
@@ -1142,7 +1339,7 @@ services:
     command: ["python3", "-u", "/app/server.py"]
     environment: { TZ: "${TZ}", PYTHONDONTWRITEBYTECODE: "1" }
     networks: [media]
-    ports: ["3003:8080"]
+    ports: ["${BIND:-}3003:8080"]
     read_only: true
     cap_drop: [ALL]
     volumes: [./installer/control/app:/app:ro, ./control/data:/data]
@@ -1165,7 +1362,7 @@ services:
     cgroup_parent: mediaclaude.slice   # network fence, see /etc/systemd/system/mediaclaude.slice
     networks: [cc]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    ports: ["3004:7681"]
+    ports: ["${BIND:-}3004:7681"]
     environment: { TZ: "${TZ}", CONTROL_USER: "${ADMIN_USER}", CONTROL_PASSWORD: "${CONTROL_PASSWORD:-}" }
     volumes: [./control-center:/work, ./control-center/home:/home/claude]
     cap_drop: [ALL]
@@ -1180,7 +1377,7 @@ services:
     environment: { TZ: "${TZ}", NTFY_TOPIC: "${NTFY_TOPIC}" }
     networks: [media]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    ports: ["3002:8080"]
+    ports: ["${BIND:-}3002:8080"]
     volumes: [./config/gatus:/config:ro, ./config/gatus/data:/data]
     deploy: { resources: { limits: { cpus: "0.25", memory: 128M } } }
 
@@ -1372,6 +1569,17 @@ print(json.dumps({
                     || warn "qbittorrent: could not apply settings (HTTP $code)"
 }
 
+# Says every 20 seconds how many app images are here. Stops with the installer.
+pull_ticker() {
+  exec 9>&-                                   # not the installer's lock
+  local n=0 all have img; all=$(docker compose config --images 2>/dev/null | sort -u)
+  while kill -0 $$ 2>/dev/null; do
+    sleep 5 >/dev/null; n=$((n + 1)); [ $((n % 4)) = 0 ] || continue
+    have=0; for img in $all; do if docker image inspect "$img" >/dev/null 2>&1; then have=$((have + 1)); fi; done
+    echo "  ..  downloading the apps: $have of $(wc -w <<<"$all") ready"
+  done
+}
+
 stack_up() {
   step "Starting the stack (first start pulls images, a few minutes)"
   cd "$ROOT"
@@ -1379,7 +1587,10 @@ stack_up() {
   # (--ignore-buildable: the Claude panel image is built here, not pulled)
   local try
   for try in 1 2 3 4 5; do
-    COMPOSE_PARALLEL_LIMIT=3 docker compose pull -q --ignore-buildable 2>/tmp/media-pull.err && break
+    # a sign of life every 20 seconds: on a slow line this takes long, and silence looks like it hangs
+    local ticker; pull_ticker & ticker=$!
+    if COMPOSE_PARALLEL_LIMIT=3 docker compose pull -q --ignore-buildable 2>/tmp/media-pull.err; then kill $ticker 2>/dev/null || true; wait $ticker 2>/dev/null || true; break; fi
+    kill $ticker 2>/dev/null || true; wait $ticker 2>/dev/null || true
     [ $try = 5 ] && { sed -n '1,5p' /tmp/media-pull.err | sed 's/^/  /'; die "downloading the app images failed 5 times (internet or registry problem); run the installer again later"; }
     echo "  ..  image download hiccup (registry busy?), retrying in $((try * 20)) s"
     sleep $((try * 20))
@@ -1418,7 +1629,10 @@ check_keys() {
   step "Checking the generated keys work"
   local fail=0 code
   chk() { if [ "$2" = "$3" ]; then ok "$1"; else warn "$1: got $2, want $3"; fail=1; fi; }
-  code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8096/System/Info/Public); chk "jellyfin answers" "$code" 200
+  local i; for i in $(seq 30); do      # it can answer "still starting" (503) for a moment
+    code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8096/System/Info/Public) || true; [ "$code" = 200 ] && break; sleep 2
+  done
+  chk "jellyfin answers" "$code" 200
   if downloads_enabled; then
     for a in sonarr:8989:v3:SONARR radarr:7878:v3:RADARR prowlarr:9696:v1:PROWLARR; do
       IFS=: read -r n p v k <<<"$a"
@@ -1516,7 +1730,7 @@ phase4() {
   fi
   step "HTTPS through Tailscale"
   if ! command -v tailscale >/dev/null; then
-    ok "skipped: no Tailscale, so the apps are on your home network only"
+    ok "skipped: no Tailscale, so no access from outside your home"
     return 0
   fi
   if ! tailscale status >/dev/null 2>&1; then
@@ -1602,7 +1816,7 @@ endpoints:
   - { name: Control page + status runner, group: Server, url: "http://mediactl:8080/healthz", interval: 2m, conditions: ["[STATUS] == 200", "[BODY].runner_ok == true"], <<: *alert }
 EOF
     if claude_enabled; then cat <<'EOF'
-  - { name: Claude panel, group: Server, url: "http://host.docker.internal:3004/", interval: 5m, conditions: ["[STATUS] == 401"], <<: *alert }
+  - { name: Claude panel, group: Server, url: "http://mediactl:8080/healthz", interval: 2m, conditions: ["[BODY].claude == true"], <<: *alert }
 EOF
     fi
     if downloads_enabled; then cat <<'EOF'
@@ -1717,6 +1931,8 @@ EOF
 phase6() {
   load_env
   local lib=$ROOT/installer/lib
+  install -m 755 "$lib/media-update" "$lib/media-uninstall" /usr/local/sbin/
+  env_set INSTALLED_VERSION "$VERSION"
   [ -f "$lib/selftest.py" ] || die "$lib/selftest.py missing (run the installer from its folder)"
   step "Nightly self-test (05:30, phone alert only if something fails)"
   cat >/etc/systemd/system/media-selftest.service <<EOF
@@ -1765,7 +1981,7 @@ main() {
     exec 9>/run/media-stack-install.lock
     flock -n 9 || die "the installer is already running on this machine. Wait for it to finish, then try again."
   fi
-  if run_phase 1; then preflight; questions; install_docker; check_vpn; install_tailscale; write_settings; setup_claude; fi
+  if run_phase 1; then preflight; questions; backup_settings; auto_security_updates; install_docker; check_vpn; install_tailscale; write_settings; setup_claude; fi
   [ -d "$ROOT" ] && keep_installer     # later phases use the kept copy (lib/, control/)
   if run_phase 2; then phase2; fi
   if run_phase 3; then phase3; fi
@@ -1781,7 +1997,8 @@ finish_message() {
   [ -f "$ENVF" ] || { step "Done"; return 0; }
   local ts lan panel jf
   ts=$(env_get TS_NAME)
-  lan=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") print $(i+1)}')
+  local off=""; if [ -n "$ts" ] && ! tailscale status >/dev/null 2>&1; then off=1; ts=""; fi   # its links would not open now
+  lan=$(own_address)
   if [ -n "$ts" ] && echo " $(env_get HTTPS_PORTS) " | grep -q ' claude-center:'; then panel="https://$ts:13004"; else panel="http://${lan:-<server-ip>}:3004"; fi
   if [ -n "$ts" ]; then jf="https://$ts"; else jf="http://${lan:-<server-ip>}:8096"; fi
   step "All done! Your media server is ready."
@@ -1789,25 +2006,42 @@ finish_message() {
   if claude_enabled; then
     echo "  ${B}Next: open the Claude panel, sign in to your Claude account there, and let it finish the setup with you:${N}"
     echo "      $panel"
-    echo "      (how that works, step by step: $ROOT/docs/connect-claude.md)"
+    echo "      (how that works, step by step: https://github.com/Crispylicous/Medialicious/blob/main/docs/connect-claude.md)"
   else
-    echo "  ${B}Next: a few last steps, about 10 minutes:${N}  less $ROOT/docs/finish-setup.md"
-    echo "  Prefer help from Claude? With a free account: $ROOT/docs/claude-free.md"
-    echo "  With a paid plan it can do the steps with you: run the install command again and say yes to Claude."
+    echo "  ${B}Next: a few last steps, about 10 minutes:${N}"
+    echo "      https://github.com/Crispylicous/Medialicious/blob/main/docs/finish-setup.md"
+    echo "  Prefer help from Claude, with a free account?"
+    echo "      https://github.com/Crispylicous/Medialicious/blob/main/docs/claude-free.md"
   fi
-  echo "  Watch:  $jf"
+  local ctl; if [ -n "$ts" ]; then ctl="https://$ts:13003"; else ctl="http://${lan:-<server-ip>}:3003"; fi
   echo
+  echo "  Watch:       $jf"
+  echo "  Your server: $ctl   (${B}bookmark this one${N}: it links to every app and shows whether all is well)"
+  echo
+  if [ "${MS_UPDATE:-0}" = 1 ]; then return 0; fi       # an update: the owner has the password, and this goes to a log
   echo "  Sign in everywhere with   user: ${B}$(env_get ADMIN_USER)${N}   password: ${B}$(env_get CONTROL_PASSWORD)${N}"
   echo "  ${Y}Save this password now${N} (password manager). It is also in $ROOT/credentials.txt; delete that"
-  echo "  file once the password is safe. Change it any time: sudo media-passwd"
+  if in_wsl; then
+    echo "  file once the password is safe. New version later? In PowerShell:  ${B}wsl -d ${WSL_DISTRO_NAME:-Medialicious} -u root media-update${N}"
+  else
+    echo "  file once the password is safe. Change it any time: sudo media-passwd"
+    echo "  Later: ${B}sudo media-update${N} installs a new version, ${B}sudo media-uninstall${N} removes everything except your movies."
+  fi
   if ! downloads_enabled; then
     echo
-    echo "  Only Jellyfin is installed for now. To add requests and downloads, get a VPN account and run the install command again."
+    echo "  Only Jellyfin is installed for now. To add requests and downloads, get a VPN account"
+    echo "  and run the install command again."
   fi
-  if [ -z "$ts" ]; then
+  if in_wsl; then
     echo
-    echo "  These addresses work on your home network. For access from anywhere with real https addresses,"
-    echo "  run the install command again and say yes to Tailscale."
+    if [ -n "$(env_get BIND)" ]; then echo "  These addresses only work on this PC."; else echo "  These addresses work on this PC and on your home network, while this PC is on."; fi
+  elif [ -z "$ts" ]; then
+    echo
+    if [ -n "$(env_get BIND)" ]; then echo "  These addresses only work on this computer. For your other devices at home, run the install command again and answer n"
+      echo "  to \"Only this computer?\". For access from anywhere with real https addresses,"
+    else echo "  These addresses work on your home network. For access from anywhere with real https addresses,"; fi
+    if [ -n "$off" ]; then echo "  connect Tailscale again:  sudo tailscale up"
+    else echo "  run the install command again and say yes to Tailscale."; fi
   fi
   echo
 }

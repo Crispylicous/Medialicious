@@ -76,7 +76,7 @@ vm_ip() {
 check_host() {
   [ "$(id -u)" = 0 ] || die "run this as root, in the Shell of your Proxmox host"
   if ! command -v pveversion >/dev/null || ! command -v qm >/dev/null; then
-    die "this command is for the Proxmox shell. On a normal Debian or Ubuntu machine use:  curl -fsSL $BASE/install.sh | sudo bash"
+    die "this command is for the Proxmox shell. On a normal Debian or Ubuntu machine use:  sudo bash -c \"\$(curl -fsSL $BASE/install.sh)\""
   fi
   (exec </dev/tty) 2>/dev/null || die "this needs a terminal to ask you a few questions"
   local v; v=$(pveversion | sed -n 's|^pve-manager/\([0-9]*\).*|\1|p')
@@ -88,7 +88,12 @@ check_host() {
 }
 
 questions() {
-  step "A few questions (Enter takes the suggestion)"
+  step "A few questions"
+  say "  Every question comes with a recommendation. Not sure? Follow it. Pressing Enter takes the answer in [brackets]."
+  rec() { printf '  \033[32mRecommended:\033[0m %s\n' "$*"; }
+  say
+  say "  The VM's name and number, to recognise it in Proxmox."
+  rec "Enter for both."
   local def free_mb free_gb p1 p2
   ask NAME "Name for the VM" mediaserver check_name
   def=$(pvesh get /cluster/nextid | tr -dc 0-9)
@@ -97,12 +102,14 @@ questions() {
   local table; table=$(pvesm status --content images | awk 'NR>1 && $3=="active" {printf "%s %d\n", $1, $6/1048576}')
   [ -n "$table" ] || die "no storage on this host can hold VM disks. In Proxmox: Datacenter > Storage, allow 'Disk image'"
   STORAGES=$(cut -d' ' -f1 <<<"$table")
-  say "  Storage for the VM's disk:"; awk '{printf "    %-20s %s GB free\n", $1, $2}' <<<"$table"
+  say; say "  Where the VM's disk goes. Free space per storage:"; awk '{printf "    %-20s %s GB free\n", $1, $2}' <<<"$table"
   def=$(sort -k2,2nr <<<"$table" | sed -n '1s/ .*//p')
   if grep -qx local-lvm <<<"$STORAGES"; then def=local-lvm; fi
+  rec "$def, unless you want it on another disk. An SSD is much nicer than a hard disk."
   ask STORAGE "Which storage" "$def" check_storage
   free_gb=$(awk -v s="$STORAGE" '$1==s {print $2}' <<<"$table")
-  say "  The disk holds the system and, unless you use a NAS or another disk, all movies and shows. It can grow later."
+  say; say "  The disk holds the system and, unless you use a NAS or another disk, all movies and shows (count on 5 to 15 GB for a movie)."
+  rec "100 GB to try it out or with a NAS, 500 GB or more to keep movies on it. It can grow later, but not shrink."
   while :; do
     ask DISK "Disk size in GB" 100 check_disk
     [ "$DISK" -le "$free_gb" ] && break
@@ -112,6 +119,8 @@ questions() {
 
   free_mb=$(awk '/^MemAvailable/ {print int($2/1024)}' /proc/meminfo)
   def=4; if [ "$free_mb" -ge 12288 ]; then def=6; fi
+  say; say "  Memory and processor. This host has $((free_mb / 1024)) GB of memory free and $(nproc) processor cores."
+  rec "Enter for both. 4 GB is enough for one or two people."
   while :; do
     ask RAM "Memory in GB (4 or more is best)" "$def" check_ram
     [ "$((RAM * 1024 + 512))" -le "$free_mb" ] && break
@@ -122,10 +131,13 @@ questions() {
   ask CORES "Processor cores" "$def" check_cores
 
   def=vmbr0; if [ ! -e /sys/class/net/vmbr0 ]; then def=$(cd /sys/class/net && ls -d vmbr* 2>/dev/null | head -1) || true; fi
+  say; say "  The network the VM is on. A VLAN is a separate network, only if you made one in your router."
+  rec "Enter for both. If you do have a VLAN for servers, use it: then the VM can't reach your other devices."
   ask BRIDGE "Network" "$def" check_bridge
   ask VLAN "VLAN (most people: none)" none check_vlan
 
-  say "  Password for the VM's own login (user '$USER_NAME'), for its Console page and for sudo."
+  say; say "  Password for the VM's own login (user '$USER_NAME'), for its Console page and for sudo."
+  rec "a new one from your password manager. You need it rarely, but can't do without it then."
   while :; do
     read -rsp "  Password (hidden, 8 or more characters): " p1 </dev/tty; echo
     if [ "${#p1}" -lt 8 ]; then say "  That is too short."; continue; fi
@@ -184,7 +196,7 @@ Y
 by_hand() {
   warn "$1"
   say "  The VM itself is there. Finish by hand: in Proxmox open VM $VMID > Console, log in as '$USER_NAME' and run"
-  say "    curl -fsSL $BASE/install.sh | sudo bash"
+  say "    sudo bash -c \"\$(curl -fsSL $BASE/install.sh)\""
   exit 1
 }
 
@@ -220,7 +232,8 @@ install_in_vm() {
   say "  VM $VMID '$NAME' at $ip. It starts together with Proxmox."
   say "  Set a fixed address for it in your router (DHCP reservation for $MAC), so the address never changes."
   say "  Its own login: user '$USER_NAME' with the password you chose, in Proxmox under VM $VMID > Console."
-  say "  To update or change the setup, log in there and run:  curl -fsSL $LATEST/install.sh | sudo bash"
+  say "  To update, log in there and run:  sudo media-update"
+  say "  To change something (add a VPN, Tailscale or Claude):  sudo bash -c \"\$(curl -fsSL $LATEST/install.sh)\""
 }
 
 main() {

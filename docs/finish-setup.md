@@ -12,7 +12,9 @@ About 10 minutes. Skip what you don't need. (Rather have help? [Connect Claude](
 | Seerr | asking for movies and shows | :5055 | :8443 |
 | Prowlarr | where to search | :9696 | :19696 |
 | SABnzbd | Usenet downloads | :8081 | :18081 |
-| Control page | is everything OK? | :3003 | :13003 |
+| Control page | links to every app, and is everything OK? | :3003 | :13003 |
+
+**The control page is the one to bookmark:** it links to all the others.
 
 Sign in everywhere as `admin` with the password the installer showed. Without a VPN you only have Jellyfin and the control
 page, so skip steps 4, 5 and 6.
@@ -31,11 +33,19 @@ page, so skip steps 4, 5 and 6.
 7. **Family and friends.** Jellyfin -> **Dashboard** -> **Users** -> **+**. They use the same login in Seerr.
 8. **Keep Tailscale connected.** At https://login.tailscale.com/admin/machines find this server, click **...** and choose
    **Disable key expiry**. Otherwise it drops off after about 6 months.
-9. **Backups and updates.** The installer doesn't set these up. Copy `/srv/media` (without the media folder) somewhere
-   safe now and then, and keep the system updated: `sudo apt update && sudo apt upgrade`.
+
+## Keep it healthy
+- **New versions.** The control page tells you when there is one. Install it with `sudo media-update`. It first saves your settings
+  in `/srv/media/backups`, and it keeps your passwords and media. Watching stops for a few minutes.
+- **Security fixes for the system** (Debian or Ubuntu) install by themselves every day. Some only take effect after a restart, so restart the server
+  about once a month: `sudo reboot`.
+- **A copy somewhere else.** The backups above are on the same disk, so they don't help if the disk breaks. Now and then, copy the newest file from `/srv/media/backups`
+  to another computer. It contains your passwords and keys: keep it private. In a VM, a backup of the whole VM is even easier.
 
 ## Something is wrong?
 - **Check everything:** `sudo python3 /srv/media/installer/lib/selftest.py`, or the button on the control page.
 - **Restart one app:** the button on the control page, or `cd /srv/media && sudo docker compose restart <app>`.
 - **See what an app says:** `cd /srv/media && sudo docker compose logs --tail 50 <app>`.
-- **Repair:** run the install command again. It keeps your settings and passwords.
+- **Repair:** `sudo media-update --repair` runs the newest version again. It keeps your settings and passwords.
+- **Remove it:** `sudo media-uninstall` takes away the apps and their settings. Your movies and shows stay.
+- **Still stuck?** [Ask for help](https://github.com/Crispylicous/Medialicious/issues/new/choose), and paste the self-test in your question.

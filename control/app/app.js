@@ -6,8 +6,14 @@ let state = null, current = null, offset = 0, pollRun = null;
 const GROUPS = [
   ['Streaming + requests', ['jellyfin', 'seerr']],
   ['VPN + downloads', ['gluetun', 'sonarr', 'radarr', 'prowlarr', 'qbittorrent', 'sabnzbd', 'byparr', 'bazarr']],
-  ['Automation + monitoring', ['decluttarr', 'deunhealth', 'gatus', 'mediactl', 'claude-center']],
+  ['Automation + monitoring', ['decluttarr', 'deunhealth', 'gatus', 'mediactl', 'https-fix', 'claude-center']],
 ];
+const WHAT = {
+  jellyfin: 'watching', seerr: 'asking for movies and shows', gluetun: 'the VPN', sonarr: 'finds shows', radarr: 'finds movies',
+  prowlarr: 'where to search', qbittorrent: 'torrent downloads', sabnzbd: 'Usenet downloads', byparr: 'opens protected search sites', bazarr: 'subtitles',
+  decluttarr: 'clears stuck downloads', deunhealth: 'restarts apps that hang', gatus: 'checks and phone alerts', mediactl: 'this page',
+  'https-fix': 'helps with https addresses', 'claude-center': 'the AI helper',
+};
 
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
@@ -62,34 +68,67 @@ function containerText(c) {
   return c.health ? c.health : 'running';
 }
 
+// Same host as this page; https ports when opened through Tailscale. [name, title, what for, port, https port]
+const APPS = [
+  ['jellyfin', 'Watch', 'Jellyfin: your movies and shows', 8096, 443],
+  ['seerr', 'Ask for something', 'Seerr: request a movie or show', 5055, 8443],
+  ['gatus', 'Status', 'Is everything working?', 3002, 13002],
+  ['claude-center', 'Claude', 'The AI helper', 3004, 13004],
+];
+const ADMIN = [
+  ['prowlarr', 'Prowlarr', 'where to search', 9696, 19696],
+  ['radarr', 'Radarr', 'movies', 7878, 17878],
+  ['sonarr', 'Sonarr', 'shows', 8989, 18989],
+  ['bazarr', 'Bazarr', 'subtitles', 6767, 16767],
+  ['qbittorrent', 'qBittorrent', 'torrent downloads', 8080, 18080],
+  ['sabnzbd', 'SABnzbd', 'Usenet downloads', 8081, 18081],
+];
+let linked = '';
+function renderLinks(names) {
+  const key = [...names].sort().join();
+  if (key === linked) return;            // unchanged: leave it alone, so a click never misses
+  linked = key;
+  const https = location.protocol === 'https:';
+  const href = (p, s) => https ? `https://${location.hostname}${s === 443 ? '' : ':' + s}/` : `http://${location.hostname}:${p}/`;
+  const tile = ([n, title, what, p, s]) => el('a', { class: 'app-link', href: href(p, s), target: '_blank', rel: 'noopener' }, el('strong', {}, title), el('span', {}, what));
+  $('links').replaceChildren(...APPS.filter((a) => names.has(a[0])).map(tile));
+  const adm = ADMIN.filter((a) => names.has(a[0]));
+  $('links-admin').replaceChildren(...adm.map(tile));
+  $('more-links').classList.toggle('hidden', !adm.length);
+}
+
 function render() {
   const s = state, now = s.now, cs = (s.status && s.status.containers) || [], host = (s.status && s.status.host) || {};
   const bad = cs.filter((c) => containerClass(c) === 'bad'), healthy = cs.filter((c) => containerClass(c) === 'ok');
-  const vpn = s.vpn || {}, vpnFresh = vpn.checked && now - vpn.checked < 900;
+  const vpn = s.vpn || {}, vpnFresh = vpn.checked && now - vpn.checked < 900, vOk = vpn.ok && vpnFresh;
   const stale = !s.status || !s.status.checked || now - s.status.checked > 120;
 
   $('summary').replaceChildren(
-    pill(bad.length ? 'bad' : healthy.length === cs.length ? 'ok' : 'warn', `${healthy.length}/${cs.length} containers OK`),
-    pill(vpn.ok && vpnFresh ? 'ok' : 'bad', vpn.ok && vpnFresh ? `VPN ${vpn.country || 'connected'}` : 'VPN problem'),
+    pill(bad.length ? 'bad' : healthy.length === cs.length ? 'ok' : 'warn', `${healthy.length}/${cs.length} apps OK`),
+    ...(s.actions && s.actions.vpn_check ? [!vpn.checked ? pill('warn', 'VPN: checking') : pill(vOk ? 'ok' : 'bad', vOk ? `VPN ${vpn.country || 'connected'}` : 'VPN problem')] : []),
     pill('', `server up ${dur(host.uptime_s)}`),
     ...(stale ? [pill('bad', 'status runner not reporting')] : []),
   );
 
+  renderLinks(new Set(cs.map((c) => c.name)));
+  const up = (s.update || {}).newer;
+  $('update').classList.toggle('hidden', !up);
+  if (up) $('update').replaceChildren(`Version ${up} is available. To install it, run this on the server: `, el('code', {}, 'sudo media-update'));
+
   // VPN card
-  const vOk = vpn.ok && vpnFresh;
   $('vpn-status').replaceChildren(el('span', { class: 'dot ' + (vpn.checked ? (vOk ? 'ok' : 'bad') : '') }),
     !vpn.checked ? 'Not checked yet' : vOk ? 'Connected' : !vpnFresh ? 'Status is stale' : 'Problem');
   const rows = [
     ['Exit location', [vpn.country, vpn.city].filter(Boolean).join(', ') || '-'],
     ['Exit IP', vpn.exit_ip || '-'],
     ['Home IP hidden', vpn.exit_ip ? (vpn.differs_from_home ? 'yes' : 'NO') : '-'],
-    ['gluetun', vpn.gluetun || '-'],
+    ['VPN app', vpn.gluetun || '-'],
     ['Checked', ago(vpn.checked) + ' (every 5 min)'],
   ];
   $('vpn-details').replaceChildren(...rows.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
   const ks = s.killswitch || {};
   $('ks-status').replaceChildren(
-    el('div', {}, el('strong', {}, 'Kill switch: '), ks.checked ? pill(ks.ok ? 'ok' : 'bad', ks.ok ? 'passed' : 'FAILED') : 'not tested from here yet',
+    el('div', {}, el('strong', {}, 'Kill switch: '), ks.checked ? pill(ks.ok ? 'ok' : 'bad', ks.ok ? 'passed' : 'FAILED') : 'not tested yet',
       ks.checked ? el('span', { class: 'muted' }, ' ' + ago(ks.checked)) : null),
   );
 
@@ -129,7 +168,7 @@ function render() {
       const up = c.state === 'running' && c.started ? dur(now - Date.parse(c.started) / 1000) : '-';
       const ver = (c.image || '').split('/').pop();
       body.push(el('tr', {},
-        el('td', {}, c.name),
+        el('td', {}, c.name, WHAT[c.name] ? el('div', { class: 'what' }, WHAT[c.name]) : null),
         el('td', {}, pill(containerClass(c), containerText(c))),
         el('td', { class: 'num' }, up),
         el('td', { class: 'muted' }, ver),
@@ -152,7 +191,7 @@ async function run(action) {
 }
 async function restart(name) {
   const extra = name === 'gluetun' ? '\n\nThe download apps that share its network are restarted too (about 1-2 minutes).' :
-    name === 'jellyfin' ? '\n\nUsers watching right now will be interrupted briefly.' : '';
+    name === 'jellyfin' ? '\n\nAnyone watching right now is interrupted for a moment.' : '';
   if (!confirm(`Restart ${name}?${extra}`)) return;
   try { const r = await api('/api/run', { action: 'restart', arg: name }); view(r.id, `Restart ${name}`); refresh(); }
   catch (e) { alert(e.message); }

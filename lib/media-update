@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# media-update: install the newest Medialicious version. Settings, passwords and media stay.
+#   sudo media-update           update if there is a newer version
+#   sudo media-update --check   only say whether there is one
+#   sudo media-update --repair  run the newest version again even if you already have it
+# It runs in the background, so a closed window or a dropped connection doesn't stop it halfway.
+set -euo pipefail
+ROOT=${MEDIA_ROOT:-/srv/media}
+LOG=/var/log/media-update.log
+UNIT=media-update
+say() { printf '%s\n' "$*"; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+main() {
+  [ "$(id -u)" = 0 ] || die "Run it with sudo:  sudo media-update"
+  local mode=${1:-} have url new tmp keep_ts=()
+  case "$mode" in ''|--check|--repair) ;; *) die "Usage: sudo media-update [--check | --repair]" ;; esac
+  [ -f "$ROOT/.env" ] || die "No media server found in $ROOT."
+  have=$(sed -n 's/^INSTALLED_VERSION=//p' "$ROOT/.env" | tail -1)
+  url=$(sed -n 's/^UPDATE_URL=//p' "$ROOT/.env" | tail -1)
+  [[ "$url" =~ ^https?://[A-Za-z0-9._:/-]+$ ]] || die "This server doesn't know where updates come from. Run the install command from the project page instead."
+  tmp=$(mktemp -d /var/tmp/media-update.XXXXXX)
+  curl -fsSL --retry 3 --max-time 60 "$url/install.sh" -o "$tmp/install.sh" || { rm -rf "$tmp"; die "Could not reach $url. Check the internet connection and try again."; }
+  new=$(sed -n 's/^  local version="\([0-9.]*\)".*/\1/p' "$tmp/install.sh" | head -1)
+  [ -n "$new" ] || { rm -rf "$tmp"; die "The download doesn't look right, so nothing was changed. Try again later."; }
+  if [ "$mode" != --repair ] && [ "$(printf '%s\n%s\n' "$new" "${have:-0}" | sort -V | tail -1)" = "${have:-0}" ]; then
+    rm -rf "$tmp"; say "You have the newest version (${have})."; return 0
+  fi
+  if [ "$mode" = --check ]; then rm -rf "$tmp"; say "Version $new is available (you have ${have:-an older one}). To install it:  sudo media-update"; return 0; fi
+  if systemctl is-active --quiet "$UNIT"; then rm -rf "$tmp"; die "An update is already running. Follow it with:  sudo tail -f $LOG"; fi
+
+  say "Updating ${have:-an older version} -> $new. Settings are backed up first; watching stops for a few minutes."
+  command -v tailscale >/dev/null || keep_ts=(--setenv=MS_USE_TS=n)      # no Tailscale chosen: an update must not add it
+  : >"$LOG"; chmod 600 "$LOG"
+  systemctl reset-failed "$UNIT" 2>/dev/null || true
+  systemd-run --quiet --unit="$UNIT" --setenv=MS_UPDATE=1 "${keep_ts[@]}" --setenv=HOME=/root \
+    --property=IgnoreSIGPIPE=no --property=StandardInput=null --property="StandardOutput=append:$LOG" --property="StandardError=append:$LOG" \
+    /bin/bash -c 'bash "$1/install.sh" --yes; rc=$?; rm -rf "$1"; echo "media-update finished: exit code $rc"; exit $rc' _ "$tmp"
+  say "(If this window closes, the update goes on. See it again with:  sudo tail -f $LOG)"
+  tail -n +1 -f "$LOG" & local t=$!
+  trap 'kill $t 2>/dev/null || true' EXIT
+  while systemctl is-active --quiet "$UNIT"; do sleep 2; done
+  sleep 1; kill $t 2>/dev/null || true
+  if grep -q '^media-update finished: exit code 0$' "$LOG"; then say; say "Update done. You now have version $new."
+  else die "The update stopped before the end (see above). Run it again:  sudo media-update --repair"; fi
+}
+main "$@"

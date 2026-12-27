@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>media server control</title>
+<title>My media server</title>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
-  <div class="brand">media server <span>control</span></div>
+  <div class="brand">My media server</div>
   <div id="summary" class="summary"></div>
   <a id="claude-link" class="ghost hidden" target="_blank" rel="noopener">Claude</a>
   <button id="logout" class="ghost hidden">Log out</button>
@@ -18,13 +18,21 @@
   <form id="login-form" class="card login">
     <h2>Sign in</h2>
     <p id="login-note" class="muted"></p>
-    <input id="password" type="password" autocomplete="current-password" placeholder="Password" required>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
     <button type="submit">Sign in</button>
     <p id="login-error" class="error"></p>
   </form>
 </main>
 
 <main id="app" class="hidden">
+  <div id="update" class="card note hidden"></div>
+
+  <section class="card">
+    <h2>Open an app</h2>
+    <div id="links" class="links"></div>
+    <details id="more-links"><summary>Settings pages, for setting up and fixing things</summary><div id="links-admin" class="links small"></div></details>
+  </section>
+
   <section class="grid">
     <div class="card" id="vpn-card">
       <h2>VPN <small>downloads only</small></h2>
@@ -38,7 +46,7 @@
     </div>
 
     <div class="card" id="actions-card">
-      <h2>Run now</h2>
+      <h2>Do something now</h2>
       <div id="actions" class="actions"></div>
     </div>
   </section>
@@ -50,10 +58,10 @@
   </section>
 
   <section class="card">
-    <h2>Containers <small id="host"></small></h2>
+    <h2>All apps <small id="host"></small></h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Container</th><th>Status</th><th>Uptime</th><th>Version</th><th>CPU</th><th>Memory</th><th>Restarts</th><th></th></tr></thead>
+        <thead><tr><th>App</th><th>Status</th><th>Uptime</th><th>Version</th><th>CPU</th><th>Memory</th><th>Restarts</th><th></th></tr></thead>
         <tbody id="containers"></tbody>
       </table>
     </div>

@@ -14,7 +14,7 @@ in your own library, ready to watch on your TV.
 You need a machine or VM with a fresh Debian or Ubuntu. Paste this there:
 
 ```
-curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh)"
 ```
 
 **On Proxmox?** Paste this in the Proxmox shell instead. It creates a VM and installs everything inside it ([how it works](docs/proxmox.md)):
@@ -22,19 +22,27 @@ curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download
 bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/proxmox.sh)"
 ```
 
+**Only have a Windows 11 PC?** There is a beta for that. Paste this in Terminal ([what to expect](docs/windows.md)):
+```powershell
+irm https://github.com/Crispylicous/Medialicious/releases/latest/download/windows.ps1 | iex
+```
+
 ## Guides
 | | |
 |---|---|
 | **[First-time setup, step by step](docs/first-time-setup.md)** | Start here: from an empty machine to watching on your TV |
 | [Install on Proxmox](docs/proxmox.md) | One command that makes the VM too; disks and backups afterwards |
+| [Install on a Windows 11 PC (beta)](docs/windows.md) | Use the PC you already have; what it can and can't do there |
 | [Finish the setup yourself](docs/finish-setup.md) | The last 10 minutes: alerts, where to search, family logins |
 | [Connect Claude](docs/connect-claude.md) | The AI helper on your server (paid Claude plan or API key) |
+| [Is Claude safe to use here?](docs/claude-safety.md) | What it can reach, what stops it, and the risks |
 | [Use the free Claude plan](docs/claude-free.md) | Get help from Claude without paying |
 | [Recommendations](docs/recommendations.md) | Watching away from home safely, and giving the server its own network (VLAN) |
 | [Questions and answers](docs/faq.md) | Watching, asking for movies, alerts, disk space |
 
 ## What it asks
-It asks a few questions; pressing Enter is fine for most of them.
+It asks a few questions. Each one explains itself and comes with a recommendation; Enter takes the suggested answer. You see all
+your choices once more before anything is installed.
 
 | Question | What to answer |
 |---|---|
@@ -43,6 +51,8 @@ It asks a few questions; pressing Enter is fine for most of them.
 | Tailscale (watch from anywhere, privately) | `y`, then press Enter and sign in through the link it shows. Free account. Can be added later |
 | VPN for downloads | Mullvad, Proton VPN, NordVPN, Surfshark, AirVPN, IVPN, FastestVPN, Windscribe, or any VPN that gives you a WireGuard file |
 | Claude helper | Optional AI help, needs a paid Claude plan or API key. See [Connect Claude](docs/connect-claude.md) |
+| Automatic security updates | `y`. The system then installs its own security fixes every day |
+| Tell you about new versions | `y`. A line on the start page; nothing installs by itself |
 
 **With a VPN:** make a WireGuard configuration on your VPN's website, copy the whole file and paste it when asked. The
 installer checks it and tries the connection first, so a wrong key shows up right away.
@@ -64,8 +74,13 @@ Then it installs everything:
 
 The guides are also on the server, in `/srv/media/docs/`.
 
+**Later:** `sudo media-update` installs a new version (the control page tells you when there is one), and `sudo media-uninstall` removes everything except your movies and shows.
+What changed: [What's new](CHANGELOG.md).
+
 ## Requirements
-- Its own machine or VM (on Proxmox: the command above makes one) with Debian 12/13 or Ubuntu 22.04/24.04 (64-bit), 2 GB RAM minimum (4 GB+ recommended).
+- Its own machine or VM (on Proxmox: the command above makes one) with Debian 12/13 or Ubuntu 22.04/24.04/26.04 (64-bit), 2 GB RAM minimum (4 GB+ recommended).
+- Best on a machine that does nothing else. On a personal Linux computer the installer asks whether other devices may open it, or only that computer.
+- At home, behind your router. Not a rented server: its pages would be open to the internet.
 - 20 GB free minimum, 100 GB+ recommended.
 - Optional: a free Tailscale account for remote access, and a VPN account with WireGuard for downloads.
 - A graphics card is passed to Jellyfin automatically if there is one.
@@ -77,27 +92,37 @@ only if something is wrong. [Turning on phone alerts](docs/finish-setup.md) take
 
 It can't warn you when the whole server is off or your internet is down, because the alerts come from the server itself.
 
-| Status page | Run-now buttons on the control page |
-|---|---|
-| ![Status page with healthy apps](images/status.png) | ![Buttons for the self-test, library scan and more](images/control.png) |
+![The start page, with links to watch, ask for something and see the status](images/start.png)
+
+![Status page with healthy apps](images/status.png)
 
 ## Privacy and access
 - **Reachability:** the server is only reachable on your home network and your own tailnet.
-- **Claude is optional and off unless you say yes.** If you do, it works through its own account (`mediabot`) with full admin
-  rights on this server only (a network fence keeps it off your other devices), an SSH key that only works from the server itself, and a log of every admin command. What it reads while helping
-  you is sent to Anthropic.
-- **Turning Claude off:** `sudo media-bot off` cuts its access instantly. To remove it, run the installer again and say no.
+- **No statistics, no account.** What the server does contact is listed in the [questions and answers](docs/faq.md).
+
+## Why it's reasonable to let Claude in
+The Claude helper is optional and off unless you say yes. If you do, it gets full admin rights, but **on the media server only**:
+- **It has no login for anything else.** Not your computers, router, NAS or Proxmox.
+- **A fence blocks it** from other devices on your home and Tailscale networks.
+- **The real walls are yours:** give the server its own VM, and better still its own network (VLAN). Then your router keeps it away from everything else, whatever happens on the server.
+- **So the most it can break is the media server** (and the NAS folder, if you connect one). The server you can set up again.
+- **`sudo media-bot off`** cuts its access at once.
+
+It can still make mistakes on the server itself, and what it reads there to help you goes to Anthropic. The whole story: [Is Claude safe to use here?](docs/claude-safety.md)
 
 ## Unattended install
 ```
 curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo MS_TZ=Europe/London MS_TS_AUTHKEY=tskey-auth-... \
   MS_VPN_PROVIDER=mullvad MS_WG_CONF=/root/wireguard.conf MS_VPN_COUNTRY=Switzerland bash -s -- --yes
 ```
-Other settings: `MS_MEDIA_DIR`, `MS_USE_TS=n`, `MS_USE_CLAUDE=y`, and `MS_WG_KEY` + `MS_WG_ADDR` (+ `MS_WG_PSK`) instead of `MS_WG_CONF`.
+Other settings: `MS_MEDIA_DIR`, `MS_USE_TS=n`, `MS_USE_CLAUDE=y`, `MS_AUTO_SECURITY=n`, `MS_UPDATE_CHECK=n`, and `MS_WG_KEY` + `MS_WG_ADDR` (+ `MS_WG_PSK`) instead of `MS_WG_CONF`.
 If the VPN doesn't connect it stops with an error instead of installing half a server.
 
 ## Good to know
 - Use it only for things you're allowed to download and watch where you live.
+- **It's new.** It is tested on fresh Debian, Ubuntu and Proxmox machines, but not yet with every VPN provider, on a Raspberry Pi or with every graphics card.
+  [Tell us how it went](https://github.com/Crispylicous/Medialicious/issues/new/choose).
+- **How it's made:** by one person as a hobby, with a lot of help from Claude for writing and testing the code.
 - It comes as is, without a guarantee. Keep a copy of anything you can't lose.
 - This installer is free to use, change and share under the [MIT license](LICENSE).
 - The pictures show a test server with free films by the [Blender Foundation and Blender Studio](https://studio.blender.org/films/) (CC BY).

@@ -140,6 +140,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 'actions': load(f'{D}/state/actions.json', {}),
                 'status': load(f'{D}/state/containers.json', {}),
                 'vpn': load(f'{D}/state/vpn.json', {}),
+                'update': load(f'{D}/state/update.json', {}),
                 'killswitch': load(f'{D}/state/killswitch.json', {}),
                 'runs': runs, 'queued': queued, 'now': int(time.time()),
             })

@@ -53,3 +53,12 @@ tr.group td { color: var(--muted); font-size: 12px; text-transform: uppercase; l
 td.num { font-variant-numeric: tabular-nums; }
 .login { max-width: 360px; margin: 60px auto; display: flex; flex-direction: column; gap: 10px; }
 .login input { padding: 9px 10px; border-radius: 6px; border: 1px solid #33475b; background: #0b1118; color: var(--text); font: inherit; }
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.app-link { display: flex; flex-direction: column; gap: 2px; padding: 14px; border: 1px solid #33475b; border-radius: 8px; background: #21303f; color: var(--text); text-decoration: none; }
+.app-link:hover, .app-link:focus-visible { border-color: var(--accent); }
+.app-link strong { font-size: 16px; }
+.app-link span { color: var(--muted); font-size: 12px; }
+.links.small { margin-top: 10px; } .links.small .app-link { padding: 9px 12px; background: none; } .links.small .app-link strong { font-size: 14px; }
+details { margin-top: 12px; } details summary { cursor: pointer; color: var(--muted); }
+.note { border-color: var(--accent); } .note code { background: #0b1118; padding: 2px 6px; border-radius: 4px; }
+.what { color: var(--muted); font-size: 12px; }

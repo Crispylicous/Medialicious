@@ -43,26 +43,26 @@ def downloads_enabled():
 
 # key: (label, description, confirm text or '', command); download-related ones only when the download apps exist
 ACTIONS = {
-    'selftest': ('Run self-test', 'Checks everything: apps, keys, app connections, VPN, HTTPS, disk space, monitoring. '
-                 'Usually under a minute (up to 20 right after restarts, while health checks settle).',
+    'selftest': ('Check everything', 'Tests all apps, their connections, the VPN and disk space. Changes nothing. '
+                 'Usually under a minute, longer right after a restart.',
                  '', [PY, f'{SCRIPTS}/selftest.py']),
-    'jellyfin_scan': ('Scan Jellyfin libraries', 'Tells Jellyfin to look for new and changed files in all libraries.',
+    'jellyfin_scan': ('Look for new files', 'Added your own files? This makes them show up in Jellyfin now.',
                       '', [PY, ME, '--do', 'jellyfin-scan']),
 }
 if downloads_enabled():
     ACTIONS = {
-        'vpn_check': ('Check VPN now', 'gluetun healthy, downloads leave via the VPN (not your home IP), exit country.',
+        'vpn_check': ('Check VPN now', 'Is the VPN connected, and do downloads really go through it?',
                       '', [PY, f'{SCRIPTS}/vpn-test.py', '--state', f'{S}/vpn.json']),
         'vpn_test': ('Test kill switch', 'Cuts the VPN tunnel, proves nothing gets out, then restores gluetun and the apps behind it.',
-                     'Downloads pause for about 1-2 minutes while the tunnel is cut and restored. Gatus may send a down/resolved alert pair. Continue?',
+                     'Downloads pause for about 1-2 minutes while the tunnel is cut and restored. You may get an alert on your phone and a second one that it is fine again. Continue?',
                      [PY, f'{SCRIPTS}/vpn-test.py', '--killswitch', '--state', f'{S}/killswitch.json']),
-        'decluttarr': ('Run Decluttarr pass', 'Restarts Decluttarr so it checks for failed/stalled downloads immediately, then shows what it did.',
+        'decluttarr': ('Clear stuck downloads', 'Removes downloads that failed or are stuck and looks for another version. Happens by itself too; this does it now. Takes 2 minutes.',
                        '', ['bash', '-c', 'T=$(date -u +%Y-%m-%dT%H:%M:%SZ); docker restart decluttarr >/dev/null && echo "Decluttarr restarted, waiting 90 s for its first pass..." '
                             '&& sleep 90 && (docker logs --since "$T" decluttarr 2>&1 | grep -E "^(INFO|WARNING|ERROR|VERBOSE)" | grep -v -i -e "application started" || echo "(nothing to report)")']),
-        'recyclarr': ('Sync quality profiles', 'Recyclarr: re-applies the TRaSH quality profiles and custom formats to Sonarr and Radarr.',
+        'recyclarr': ('Reset quality settings', 'Puts the recommended quality settings back in Sonarr and Radarr (from the TRaSH guides).',
                       '', [PY, ME, '--do', 'recyclarr']),
         **ACTIONS,
-        'seerr_scan': ('Sync Seerr with Jellyfin', 'Runs Seerr\'s full Jellyfin scan so requests show as available.',
+        'seerr_scan': ('Refresh requests', 'Something is in Jellyfin but Seerr still says it isn\'t? This makes Seerr look again.',
                        '', [PY, ME, '--do', 'seerr-scan']),
     }
 RESTART_LABEL = 'Restart {name}'
@@ -194,17 +194,38 @@ def collect_stats():
         _stats.clear(); _stats.update(new)
 
 
+def check_update():
+    """Once a day: is there a newer version? Asks the project's release page, sends nothing about this server.
+    Switch off with UPDATE_CHECK=no in .env."""
+    import urllib.request
+    e = env()
+    have, url = e.get('INSTALLED_VERSION', ''), e.get('UPDATE_URL', '')
+    out = {'checked': int(time.time()), 'installed': have, 'newer': None}
+    m = re.match(r'^(https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/latest)/download$', url)
+    if m and have and e.get('UPDATE_CHECK', 'yes') != 'no':
+        req = urllib.request.Request(m.group(1), method='HEAD', headers={'User-Agent': 'media-server'})
+        with urllib.request.urlopen(req, timeout=20) as r:      # redirects to .../releases/tag/v1.2.3
+            t = re.search(r'/tag/v(\d+(?:\.\d+){1,3})$', r.geturl())
+        num = lambda v: [int(x) for x in v.split('.')]
+        if t and num(t.group(1)) > num(have):
+            out['newer'] = t.group(1)
+    write_json(f'{S}/update.json', out)
+
+
 busy = threading.Lock()   # actions and the periodic VPN check never overlap (the kill-switch drill would confuse it)
 
 
 def collector():
-    last_stats = last_vpn = 0
+    last_stats = last_vpn = last_update = 0
     while True:
         try:
             now = time.time()
             if now - last_stats > 30:
                 collect_stats(); last_stats = now
             collect_containers()
+            if now - last_update > 86400:
+                last_update = now - 82800          # no internet right now: try again in an hour
+                check_update(); last_update = now
             if 'vpn_check' in ACTIONS and now - last_vpn > 300 and busy.acquire(blocking=False):
                 try:
                     sh([PY, f'{SCRIPTS}/vpn-test.py', '--state', f'{S}/vpn.json'], 120)
