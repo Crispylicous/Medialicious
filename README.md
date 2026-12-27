@@ -9,6 +9,22 @@ setup with you and look after the server.
 curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/install.sh | sudo bash
 ```
 
+**On Proxmox?** Paste this in the Proxmox shell instead. It creates a VM and installs everything inside it ([how it works](docs/proxmox.md)):
+```
+bash -c "$(curl -fsSL https://github.com/Crispylicous/Medialicious/releases/latest/download/proxmox.sh)"
+```
+
+## Guides
+| | |
+|---|---|
+| **[First-time setup, step by step](docs/first-time-setup.md)** | Start here: from an empty machine to watching on your TV |
+| [Install on Proxmox](docs/proxmox.md) | One command that makes the VM too; disks and backups afterwards |
+| [Finish the setup yourself](docs/finish-setup.md) | The last 10 minutes: alerts, where to search, family logins |
+| [Connect Claude](docs/connect-claude.md) | The AI helper on your server (paid Claude plan or API key) |
+| [Use the free Claude plan](docs/claude-free.md) | Get help from Claude without paying |
+| [Questions and answers](docs/faq.md) | Watching, asking for movies, alerts, disk space |
+
+## What it asks
 It asks a few questions; pressing Enter is fine for most of them.
 
 | Question | What to answer |
@@ -34,15 +50,13 @@ Then it installs everything:
 - **Self-test:** a full self-test runs at the end.
 
 ## After installing
-- **With Claude:** open the Claude page (the installer prints its address), sign in to your Claude account, and it walks you
-  through the last steps in plain language. Full instructions: [Connect Claude](docs/connect-claude.md).
-- **Without Claude:** follow [Finish the setup yourself](docs/finish-setup.md), about 10 minutes.
-- **Questions?** See the [FAQ](docs/faq.md): watching, asking for movies, alerts, disk space.
+- **With the Claude helper:** open the Claude page (the installer prints its address) and sign in. It walks you through the last steps in plain language.
+- **Without it:** follow [Finish the setup yourself](docs/finish-setup.md), about 10 minutes.
 
 The guides are also on the server, in `/srv/media/docs/`.
 
 ## Requirements
-- Its own machine or VM (not a Proxmox host itself) with Debian 12/13 or Ubuntu 22.04/24.04 (64-bit), 2 GB RAM minimum (4 GB+ recommended).
+- Its own machine or VM (on Proxmox: the command above makes one) with Debian 12/13 or Ubuntu 22.04/24.04 (64-bit), 2 GB RAM minimum (4 GB+ recommended).
 - 20 GB free minimum, 100 GB+ recommended.
 - Optional: a free Tailscale account for remote access, and a VPN account with WireGuard for downloads.
 - A graphics card is passed to Jellyfin automatically if there is one.

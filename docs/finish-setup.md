@@ -1,6 +1,7 @@
 # Finish the setup yourself
 
-About 10 minutes. Skip what you don't need. (Rather have help? See connect-claude.md.)
+About 10 minutes. Skip what you don't need. (Rather have help? [Connect Claude](connect-claude.md), or use the
+[free Claude plan](claude-free.md).)
 
 **Addresses.** With Tailscale: `https://<your server>.ts.net` plus the number after "https" below. On your home network:
 `http://<server address>` plus the number after "home". The control page lists every app and whether it is running.

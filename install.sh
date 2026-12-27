@@ -5,7 +5,7 @@
 # Unattended: set MS_* variables (see ask() calls below) and pass --yes.
 set -euo pipefail
 
-VERSION=0.5.0
+VERSION=0.6.0
 ROOT=${MS_ROOT:-/srv/media}
 BOT=mediabot
 GLUETUN_IMAGE=qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027   # new version: also run tests/make-vpn-places.py
@@ -122,7 +122,7 @@ preflight() {
   case "$OS_ID" in debian|ubuntu) ;; *) die "supported: Debian 12/13, Ubuntu 22.04/24.04 (found $pretty)";; esac
   # a Proxmox host is Debian too, but this belongs in a VM: here the apps (and the Claude helper) would sit next to every other VM
   if [ -d /etc/pve ] || command -v pveversion >/dev/null; then
-    die "this is a Proxmox host. Create a VM (Debian or Ubuntu) and run the installer inside it"
+    die "this is a Proxmox host. Use the Proxmox command from the project page instead: it makes a VM and installs everything inside it"
   fi
   [ -n "$OS_CODENAME" ] || die "cannot tell the OS release codename"
   ok "$pretty, $(uname -m)"
@@ -1792,7 +1792,8 @@ finish_message() {
     echo "      (how that works, step by step: $ROOT/docs/connect-claude.md)"
   else
     echo "  ${B}Next: a few last steps, about 10 minutes:${N}  less $ROOT/docs/finish-setup.md"
-    echo "  Would you rather have an AI helper do them with you? Run the install command again and say yes to Claude."
+    echo "  Prefer help from Claude? With a free account: $ROOT/docs/claude-free.md"
+    echo "  With a paid plan it can do the steps with you: run the install command again and say yes to Claude."
   fi
   echo "  Watch:  $jf"
   echo

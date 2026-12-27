@@ -5,8 +5,8 @@ work: finish the setup with you, find out why a movie isn't downloading, explain
 Everything on the server works without it.
 
 ## Before you decide
-- **Cost:** you need a paid Claude plan (Pro or higher), or an Anthropic API key that is billed by use. The free Claude plan
-  doesn't include this. See "No paid plan?" below for a free way to get help.
+- **Cost:** you need a paid Claude plan (Pro or higher), or an Anthropic API key that is billed by use. The free plan
+  doesn't include this; [this page](claude-free.md) shows how to get help with it anyway.
 - **Access:** Claude gets full admin rights on this media server and nothing else. It has no logins for your other devices, and
   a network fence keeps it from reaching your router, NAS, other computers or the machine your server runs on.
   It is told to ask before changing anything, and every admin command is logged.
@@ -53,14 +53,9 @@ It asks before it runs commands or changes things. Read what it wants to do, the
   **Enable Remote Control**. The conversation then appears in the Claude app under **Code**. Type it again if the server
   has restarted.
 
-## No paid plan? The free way
-The helper on the server can't use the free plan, but the normal chat at https://claude.ai can still help you, by copy and paste:
-1. On the server run `sudo python3 /srv/media/installer/lib/selftest.py`
-2. Copy the result into the chat and write what's wrong.
-3. Do the steps it suggests yourself.
-
-The result has no passwords in it, but it can show your server's name and VPN address. Never paste `.env` or
-`credentials.txt`.
+## No paid plan?
+The helper on the server can't use the free plan, but the normal Claude chat can still help you, by copy and paste:
+[Use the free Claude plan](claude-free.md).
 
 ## Turn it off or remove it
 | You want to | Do this on the server |

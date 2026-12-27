@@ -23,7 +23,7 @@ Yes. In Jellyfin: **Dashboard** -> **Users** -> **+**. Everyone gets their own w
 ## Asking for movies and shows
 **How do I ask for something?**
 Open Seerr, sign in with your Jellyfin login, search and click **Request**. It appears in Jellyfin when it's ready.
-This needs a VPN set up and at least one indexer (see finish-setup.md).
+This needs a VPN set up and at least one indexer (see [Finish the setup](finish-setup.md)).
 
 **How long does it take?**
 From minutes to days. It depends on whether a good version exists yet and how many people share it. New movies often have no
@@ -73,6 +73,9 @@ No. App versions are fixed so an update can't surprise you. Running the install 
 your settings.
 
 ## Changing things
+**The disk of my Proxmox VM is too small.**
+You can make it bigger or give movies their own disk: [Install on Proxmox](proxmox.md#afterwards).
+
 **I forgot the password.**
 On the server: `sudo media-passwd` sets a new one for every app at once.
 
@@ -87,7 +90,7 @@ Yes. Copy the whole media folder there, then run the install command again and e
 
 ## Claude, the optional helper
 **Do I need it?** No. Everything works without it.
-**Does it work with the free Claude plan?** No, it needs a paid plan or an API key. There is a free way by copy and paste, see
-connect-claude.md.
+**Does it work with the free Claude plan?** No, it needs a paid plan or an API key. There is a free way by copy and paste:
+[Use the free Claude plan](claude-free.md).
 **Can it see my other devices?** It has no logins for them, and a network fence keeps it on the media server.
 **Can I remove it?** Yes. Run the install command again and answer no to "Keep the Claude helper?".
